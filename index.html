@@ -15,7 +15,7 @@
     button { padding: 10px 18px; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; border: 2px solid var(--green); border-radius: 8px; background: var(--green); color: #fff; }
     button:hover { background: var(--green-dark); border-color: var(--green-dark); }
     button:disabled { opacity: .6; cursor: default; }
-    input:focus-visible, button:focus-visible { outline: 3px solid #8fd0ab; outline-offset: 1px; }
+    input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #8fd0ab; outline-offset: 1px; }
     #search button, #login-switch, #settings-cancel, #logout { background: #fff; color: var(--green); }
     #search button:hover, #login-switch:hover, #settings-cancel:hover, #logout:hover, #build:hover, #dark:hover { background: var(--green-light); color: var(--green-dark); }
     #map .leaflet-bar a { color: var(--green); }
@@ -48,6 +48,7 @@
     .overlay form { flex-direction: column; gap: 12px; width: 100%; max-width: 340px; padding: 24px; border-radius: 12px; background: #fff; }
     .overlay h1 { margin: 0; font-size: 22px; color: var(--green); }
     .overlay label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+    .overlay select { width: 100%; padding: 10px; font: inherit; font-size: 16px; border: 2px solid var(--green); border-radius: 8px; background: #fff; color: inherit; }
     .overlay input { flex: none; }
     #logout { margin-top: 12px; }
     .form-message { margin: 0; color: #b00020; font-size: 14px; }
@@ -66,8 +67,10 @@
     .building-panel .slots li { padding: 12px 0; border: 2px dashed #9cc7af; border-radius: 8px; color: #4d6b5a; font-size: 12px; text-align: center; }
     .building-panel .error { color: #b00020; }
     .building-panel .error:empty { display: none; }
-    .name-form { padding: 0; }
-    .name-form input { width: 170px; flex: none; }
+    .name-form { flex-direction: column; padding: 14px 0 0; }
+    .name-form p { margin: 0; font-size: 14px; }
+    .name-form .error { color: #b00020; }
+    .name-form .error:empty { display: none; }
   </style>
 </head>
 <body>
@@ -95,8 +98,7 @@
   <div id="settings" class="overlay" hidden>
     <form id="settings-form">
       <h1>Settings</h1>
-      <label>Currency <input id="currency" type="text" maxlength="12" autocomplete="off" required></label>
-      <label>Symbol <input id="symbol" type="text" maxlength="4" autocomplete="off" required></label>
+      <label>Currency <select id="currency"></select></label>
       <p id="settings-message" class="form-message" role="alert"></p>
       <button id="settings-save" type="submit">Save</button>
       <button id="settings-cancel" type="button">Cancel</button>
@@ -104,7 +106,7 @@
     </form>
   </div>
 
-  <button id="build" hidden type="button" aria-label="Place a building" title="Place a building" aria-pressed="false"></button>
+  <button id="build" hidden type="button" aria-label="Place a Yard" title="Place a Yard" aria-pressed="false"></button>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://unpkg.com/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin=""></script>
@@ -170,26 +172,191 @@
     const moneyText = document.getElementById('money');
     let account = null;
 
-    // Only for showing the price. The database works out the real one in buy_slot, so change both together.
+    // Only for showing prices and limits. The database enforces the real ones in buy_yard and buy_slot, so change both together.
+    const YARD_PRICE = 5000;
+    const MAX_SLOTS = 20;
     function slotPrice(slots) {
       return 5000 * slots;
     }
 
+    // Code, symbol, name. This only changes how money looks, not what anything costs.
+    const CURRENCIES = [
+      ["AFN", "؋", "Afghan Afghani"],
+      ["ALL", "ALL", "Albanian Lek"],
+      ["DZD", "DZD", "Algerian Dinar"],
+      ["AOA", "Kz", "Angolan Kwanza"],
+      ["ARS", "$", "Argentine Peso"],
+      ["AMD", "֏", "Armenian Dram"],
+      ["AWG", "AWG", "Aruban Florin"],
+      ["AUD", "$", "Australian Dollar"],
+      ["AZN", "₼", "Azerbaijani Manat"],
+      ["BSD", "$", "Bahamian Dollar"],
+      ["BHD", "BHD", "Bahraini Dinar"],
+      ["BDT", "৳", "Bangladeshi Taka"],
+      ["BBD", "$", "Barbadian Dollar"],
+      ["BYN", "BYN", "Belarusian Ruble"],
+      ["BZD", "$", "Belize Dollar"],
+      ["BMD", "$", "Bermudan Dollar"],
+      ["BTN", "BTN", "Bhutanese Ngultrum"],
+      ["BOB", "Bs", "Bolivian Boliviano"],
+      ["BAM", "KM", "Bosnia-Herzegovina Convertible Mark"],
+      ["BWP", "P", "Botswanan Pula"],
+      ["BRL", "R$", "Brazilian Real"],
+      ["GBP", "£", "British Pound"],
+      ["BND", "$", "Brunei Dollar"],
+      ["BIF", "BIF", "Burundian Franc"],
+      ["KHR", "៛", "Cambodian Riel"],
+      ["CAD", "$", "Canadian Dollar"],
+      ["CVE", "CVE", "Cape Verdean Escudo"],
+      ["XCG", "Cg.", "Caribbean Guilder"],
+      ["KYD", "$", "Cayman Islands Dollar"],
+      ["XAF", "FCFA", "Central African CFA Franc"],
+      ["XPF", "₣", "CFP Franc"],
+      ["CLP", "$", "Chilean Peso"],
+      ["CNY", "¥", "Chinese Yuan"],
+      ["COP", "$", "Colombian Peso"],
+      ["KMF", "CF", "Comorian Franc"],
+      ["CDF", "CDF", "Congolese Franc"],
+      ["CRC", "₡", "Costa Rican Colón"],
+      ["CUP", "$", "Cuban Peso"],
+      ["CZK", "Kč", "Czech Koruna"],
+      ["DKK", "kr", "Danish Krone"],
+      ["DJF", "DJF", "Djiboutian Franc"],
+      ["DOP", "$", "Dominican Peso"],
+      ["XCD", "$", "East Caribbean Dollar"],
+      ["EGP", "E£", "Egyptian Pound"],
+      ["ERN", "ERN", "Eritrean Nakfa"],
+      ["ETB", "ETB", "Ethiopian Birr"],
+      ["EUR", "€", "Euro"],
+      ["FKP", "£", "Falkland Islands Pound"],
+      ["FJD", "$", "Fijian Dollar"],
+      ["GMD", "GMD", "Gambian Dalasi"],
+      ["GEL", "₾", "Georgian Lari"],
+      ["GHS", "₵", "Ghanaian Cedi"],
+      ["GIP", "£", "Gibraltar Pound"],
+      ["GTQ", "Q", "Guatemalan Quetzal"],
+      ["GNF", "FG", "Guinean Franc"],
+      ["GYD", "$", "Guyanaese Dollar"],
+      ["HTG", "HTG", "Haitian Gourde"],
+      ["HNL", "L", "Honduran Lempira"],
+      ["HKD", "$", "Hong Kong Dollar"],
+      ["HUF", "Ft", "Hungarian Forint"],
+      ["ISK", "kr", "Icelandic Króna"],
+      ["INR", "₹", "Indian Rupee"],
+      ["IDR", "Rp", "Indonesian Rupiah"],
+      ["IRR", "IRR", "Iranian Rial"],
+      ["IQD", "IQD", "Iraqi Dinar"],
+      ["ILS", "₪", "Israeli New Shekel"],
+      ["JMD", "$", "Jamaican Dollar"],
+      ["JPY", "¥", "Japanese Yen"],
+      ["JOD", "JOD", "Jordanian Dinar"],
+      ["KZT", "₸", "Kazakhstani Tenge"],
+      ["KES", "KES", "Kenyan Shilling"],
+      ["KWD", "KWD", "Kuwaiti Dinar"],
+      ["KGS", "⃀", "Kyrgyz Som"],
+      ["LAK", "₭", "Laotian Kip"],
+      ["LBP", "L£", "Lebanese Pound"],
+      ["LSL", "LSL", "Lesotho Loti"],
+      ["LRD", "$", "Liberian Dollar"],
+      ["LYD", "LYD", "Libyan Dinar"],
+      ["MOP", "MOP", "Macanese Pataca"],
+      ["MKD", "MKD", "Macedonian Denar"],
+      ["MGA", "Ar", "Malagasy Ariary"],
+      ["MWK", "MWK", "Malawian Kwacha"],
+      ["MYR", "RM", "Malaysian Ringgit"],
+      ["MVR", "MVR", "Maldivian Rufiyaa"],
+      ["MRU", "MRU", "Mauritanian Ouguiya"],
+      ["MUR", "Rs", "Mauritian Rupee"],
+      ["MXN", "$", "Mexican Peso"],
+      ["MDL", "MDL", "Moldovan Leu"],
+      ["MNT", "₮", "Mongolian Tugrik"],
+      ["MAD", "MAD", "Moroccan Dirham"],
+      ["MZN", "MZN", "Mozambican Metical"],
+      ["MMK", "K", "Myanmar Kyat"],
+      ["NAD", "$", "Namibian Dollar"],
+      ["NPR", "Rs", "Nepalese Rupee"],
+      ["TWD", "$", "New Taiwan Dollar"],
+      ["NZD", "$", "New Zealand Dollar"],
+      ["NIO", "C$", "Nicaraguan Córdoba"],
+      ["NGN", "₦", "Nigerian Naira"],
+      ["KPW", "₩", "North Korean Won"],
+      ["NOK", "kr", "Norwegian Krone"],
+      ["OMR", "OMR", "Omani Rial"],
+      ["PKR", "Rs", "Pakistani Rupee"],
+      ["PAB", "PAB", "Panamanian Balboa"],
+      ["PGK", "PGK", "Papua New Guinean Kina"],
+      ["PYG", "₲", "Paraguayan Guarani"],
+      ["PEN", "S/", "Peruvian Sol"],
+      ["PHP", "₱", "Philippine Peso"],
+      ["PLN", "zł", "Polish Zloty"],
+      ["QAR", "QAR", "Qatari Riyal"],
+      ["RON", "lei", "Romanian Leu"],
+      ["RUB", "₽", "Russian Ruble"],
+      ["RWF", "RF", "Rwandan Franc"],
+      ["SVC", "SVC", "Salvadoran Colón"],
+      ["WST", "WST", "Samoan Tala"],
+      ["STN", "Db", "São Tomé & Príncipe Dobra"],
+      ["SAR", "SAR", "Saudi Riyal"],
+      ["RSD", "RSD", "Serbian Dinar"],
+      ["SCR", "SCR", "Seychellois Rupee"],
+      ["SLE", "SLE", "Sierra Leonean Leone"],
+      ["SGD", "$", "Singapore Dollar"],
+      ["SBD", "$", "Solomon Islands Dollar"],
+      ["SOS", "SOS", "Somali Shilling"],
+      ["ZAR", "R", "South African Rand"],
+      ["KRW", "₩", "South Korean Won"],
+      ["SSP", "£", "South Sudanese Pound"],
+      ["LKR", "Rs", "Sri Lankan Rupee"],
+      ["SHP", "£", "St. Helena Pound"],
+      ["SDG", "SDG", "Sudanese Pound"],
+      ["SRD", "$", "Surinamese Dollar"],
+      ["SZL", "SZL", "Swazi Lilangeni"],
+      ["SEK", "kr", "Swedish Krona"],
+      ["CHF", "Fr", "Swiss Franc"],
+      ["SYP", "£", "Syrian Pound"],
+      ["TJS", "TJS", "Tajikistani Somoni"],
+      ["TZS", "TZS", "Tanzanian Shilling"],
+      ["THB", "฿", "Thai Baht"],
+      ["TOP", "T$", "Tongan Paʻanga"],
+      ["TTD", "$", "Trinidad & Tobago Dollar"],
+      ["TND", "TND", "Tunisian Dinar"],
+      ["TRY", "₺", "Turkish Lira"],
+      ["TMT", "TMT", "Turkmenistani Manat"],
+      ["UGX", "UGX", "Ugandan Shilling"],
+      ["UAH", "₴", "Ukrainian Hryvnia"],
+      ["AED", "AED", "United Arab Emirates Dirham"],
+      ["UYU", "$", "Uruguayan Peso"],
+      ["USD", "$", "US Dollar"],
+      ["UZS", "UZS", "Uzbekistani Som"],
+      ["VUV", "VUV", "Vanuatu Vatu"],
+      ["VES", "VES", "Venezuelan Bolívar"],
+      ["VND", "₫", "Vietnamese Dong"],
+      ["XOF", "CFA", "West African CFA Franc"],
+      ["YER", "YER", "Yemeni Rial"],
+      ["ZMW", "ZK", "Zambian Kwacha"],
+      ["ZWG", "ZWG", "Zimbabwe Gold"]
+    ];
+    const currencySymbols = new Map(CURRENCIES.map(([code, symbol]) => [code, symbol]));
+
     function formatMoney(amount) {
-      return (account ? account.symbol : '$') + amount.toLocaleString('en-US');
+      const code = account ? account.currency : 'USD';
+      const symbol = currencySymbols.get(code) || code;
+      const number = amount.toLocaleString('en-US');
+      return symbol === code ? code + ' ' + number : symbol + number;
     }
 
     function setAccount(changes) {
       account = changes && { ...account, ...changes };
       moneyText.hidden = !account;
-      moneyText.textContent = account ? formatMoney(account.money) + ' ' + account.currency : '';
+      const total = account ? formatMoney(account.money) : '';
+      moneyText.textContent = !account || total.startsWith(account.currency) ? total : total + ' ' + account.currency;
       buildings.forEach((entry) => entry.refreshPrice());
       map.invalidateSize(); // The top bar can change height on phones.
     }
 
     async function loadAccount() {
       const player = playerId;
-      const { data, error } = await db.from('players').select('money, currency, symbol').eq('id', player).single();
+      const { data, error } = await db.from('players').select('money, currency').eq('id', player).single();
       if (player !== playerId) return;
       if (error) {
         console.error(error);
@@ -245,9 +412,9 @@
       const element = document.createElement('div');
       element.className = 'building-panel';
       element.innerHTML = `
-        <div class="title"><h2></h2><button type="button" class="small plain edit">Rename</button></div>
+        <div class="title"><div><h2></h2><p>Yard</p></div><button type="button" class="small plain edit">Rename</button></div>
         <form class="rename" hidden>
-          <input type="text" maxlength="60" aria-label="New building name" required>
+          <input type="text" maxlength="60" aria-label="New Yard name" required>
           <button type="submit" class="small">Save</button>
           <button type="button" class="small plain cancel">Cancel</button>
         </form>
@@ -280,7 +447,7 @@
       function refresh() {
         const { name, slots } = entry.building;
         find('h2').textContent = name;
-        find('.count').textContent = 'Vehicle slots: ' + slots;
+        find('.count').textContent = `Vehicle slots: ${slots} of ${MAX_SLOTS}`;
         find('.slots').replaceChildren(...Array.from({ length: slots }, () => {
           const slot = document.createElement('li');
           slot.textContent = 'Empty';
@@ -291,10 +458,11 @@
       }
       function refreshPrice() {
         const price = slotPrice(entry.building.slots);
+        const full = entry.building.slots >= MAX_SLOTS;
         const short = !account || account.money < price;
-        upgradeButton.textContent = 'Add 1 slot: ' + formatMoney(price);
-        upgradeButton.disabled = buying || short;
-        find('.short').hidden = !account || !short;
+        upgradeButton.textContent = full ? 'Fully upgraded' : 'Add 1 slot: ' + formatMoney(price);
+        upgradeButton.disabled = buying || full || short;
+        find('.short').hidden = !account || full || !short;
       }
 
       find('.edit').addEventListener('click', () => {
@@ -318,7 +486,7 @@
         saveButton.disabled = false;
         if (error || !data.length) {
           console.error(error);
-          setError('Could not rename the building. Try again.');
+          setError('Could not rename the Yard. Try again.');
           return;
         }
         entry.building.name = data[0].name;
@@ -336,7 +504,7 @@
         if (player !== playerId) return;
         if (error) {
           console.error(error);
-          setError(error.message === 'Not enough money' ? 'You don\'t have enough money.' : 'Could not upgrade the building. Try again.');
+          setError(error.message === 'Not enough money' ? 'You don\'t have enough money.' : 'Could not upgrade the Yard. Try again.');
           refreshPrice();
           return;
         }
@@ -362,7 +530,14 @@
     function askForName(spot) {
       const nameForm = document.createElement('form');
       nameForm.className = 'name-form';
-      nameForm.innerHTML = '<input type="text" maxlength="60" placeholder="Building name" aria-label="Building name" required><button type="submit">Place</button>';
+      nameForm.innerHTML = '<input type="text" maxlength="60" placeholder="Yard name" aria-label="Yard name" required><button type="submit"></button><p class="error" role="alert"></p>';
+      const errorText = nameForm.querySelector('.error');
+      const placeButton = nameForm.querySelector('button');
+      placeButton.textContent = 'Place Yard: ' + formatMoney(YARD_PRICE);
+      if (!account || account.money < YARD_PRICE) {
+        placeButton.disabled = true;
+        errorText.textContent = 'You don\'t have enough money for a Yard.';
+      }
       const nameInput = nameForm.querySelector('input');
       const buildingId = crypto.randomUUID();
 
@@ -373,21 +548,22 @@
       nameForm.addEventListener('submit', async (event) => {
         event.preventDefault();
         const name = nameInput.value.trim();
-        const placeButton = nameForm.querySelector('button');
         if (!name || placeButton.disabled) return;
         placeButton.disabled = true;
-        showMessage('');
+        errorText.textContent = '';
         const player = playerId;
         // Making the id once means a retry can never place the building twice.
         const building = { id: buildingId, name, lat: spot.lat, lng: spot.lng };
-        const { error } = await db.from('buildings').insert(building);
+        const { data, error } = await db.rpc('buy_yard', { yard_id: building.id, yard_name: name, yard_lat: spot.lat, yard_lng: spot.lng });
         placeButton.disabled = false;
         if (player !== playerId) return;
-        if (error && error.code !== '23505') {
+        if (error) {
           console.error(error);
-          showMessage('Could not save the building. Check your connection and try again.');
+          errorText.textContent = error.message === 'Not enough money' ? 'You don\'t have enough money for a Yard.' : 'Could not place the Yard. Check your connection and try again.';
+          popup.update();
           return;
         }
+        setAccount({ money: data.money });
         map.closePopup(popup);
         showBuilding(building);
       });
@@ -417,7 +593,7 @@
         if (player !== playerId) return;
         if (error) {
           console.error(error);
-          showMessage('Could not load your buildings. Refresh the page to try again.');
+          showMessage('Could not load your Yards. Refresh the page to try again.');
           return;
         }
         data.forEach(showBuilding);
@@ -432,12 +608,14 @@
     const settingsMessage = document.getElementById('settings-message');
     const settingsSave = document.getElementById('settings-save');
     const currencyInput = document.getElementById('currency');
-    const symbolInput = document.getElementById('symbol');
+
+    // US dollars first, then everything else by name.
+    currencyInput.append(...[...CURRENCIES].sort((a, b) => (b[0] === 'USD') - (a[0] === 'USD')).map(([code, symbol, name]) =>
+      new Option(`${name} (${symbol === code ? code : code + ' ' + symbol})`, code)));
 
     settingsButton.addEventListener('click', () => {
       // Opens even if the money did not load, so logging out always works.
-      currencyInput.value = account ? account.currency : '';
-      symbolInput.value = account ? account.symbol : '';
+      currencyInput.value = account ? account.currency : 'USD';
       settingsSave.disabled = !account;
       settingsMessage.textContent = '';
       settingsBox.hidden = false;
@@ -447,15 +625,10 @@
 
     document.getElementById('settings-form').addEventListener('submit', async (event) => {
       event.preventDefault();
-      const choice = { currency: currencyInput.value.trim(), symbol: symbolInput.value.trim() };
-      if (!choice.currency || !choice.symbol) {
-        settingsMessage.textContent = 'Fill in both boxes.';
-        return;
-      }
       const player = playerId;
       settingsSave.disabled = true;
       settingsMessage.textContent = '';
-      const { data, error } = await db.from('players').update(choice).eq('id', player).select('currency, symbol');
+      const { data, error } = await db.from('players').update({ currency: currencyInput.value }).eq('id', player).select('currency');
       settingsSave.disabled = false;
       if (player !== playerId) return;
       if (error || !data.length) {
@@ -507,8 +680,8 @@
           if (playerId === id && change.eventType !== 'DELETE') showBuilding(change.new);
         })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'players', filter: 'id=eq.' + id }, (change) => {
-          const { money, currency, symbol } = change.new;
-          if (playerId === id) setAccount({ money, currency, symbol });
+          const { money, currency } = change.new;
+          if (playerId === id) setAccount({ money, currency });
         })
         .subscribe((status) => {
           // Runs on connect and on every reconnect, so nothing is missed in between.
