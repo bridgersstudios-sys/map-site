@@ -32,6 +32,13 @@
     #build { position: fixed; left: 16px; bottom: 32px; z-index: 1000; width: 60px; height: 60px; padding: 12px; border: 2px solid var(--green); border-radius: 12px; background: #fff; color: var(--green); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
     #build[aria-pressed="true"], #build[aria-pressed="true"]:hover { background: var(--green); color: #fff; }
     #build svg { display: block; width: 100%; height: 100%; }
+    #owned { position: fixed; left: 88px; bottom: 32px; z-index: 1000; display: flex; gap: 8px; max-width: calc(100vw - 104px); height: 60px; margin: 0; padding: 0; overflow-x: auto; list-style: none; scrollbar-width: thin; }
+    #owned li { flex: none; }
+    #owned button { height: 100%; max-width: 200px; padding: 4px 14px; background: #fff; color: var(--green); text-align: left; line-height: 1.25; }
+    #owned button:hover { background: var(--green-light); color: var(--green-dark); }
+    #owned button:focus-visible { outline-offset: -4px; }
+    #owned span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #owned .kind { color: #4d6b5a; font-size: 12px; font-weight: 400; }
     .building-icon { padding: 5px; border: 2px solid #fff; border-radius: 8px; background: var(--green); color: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .5); }
     .building-icon svg { display: block; width: 100%; height: 100%; }
     #search button { flex: none; }
@@ -107,6 +114,7 @@
   </div>
 
   <button id="build" hidden type="button" aria-label="Place a Yard" title="Place a Yard" aria-pressed="false"></button>
+  <ul id="owned" aria-label="Your buildings"></ul>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://unpkg.com/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin=""></script>
@@ -376,6 +384,46 @@
       map.getContainer().classList.toggle('placing', on);
     }
 
+    // ---- List of owned buildings ----
+
+    const ownedList = document.getElementById('owned');
+    let ownedWaiting = false;
+
+    // Many buildings can change at once, so the list is redrawn at most once per frame.
+    function refreshOwned() {
+      if (ownedWaiting) return;
+      ownedWaiting = true;
+      requestAnimationFrame(() => {
+        ownedWaiting = false;
+        const entries = [...buildings.values()].sort((a, b) => a.building.name.localeCompare(b.building.name, undefined, { numeric: true }));
+        ownedList.replaceChildren(...entries.map((entry) => {
+          const item = document.createElement('li');
+          const button = document.createElement('button');
+          const name = document.createElement('span');
+          const kind = document.createElement('span');
+          button.type = 'button';
+          button.title = entry.building.name;
+          name.textContent = entry.building.name;
+          kind.className = 'kind';
+          kind.textContent = 'Yard';
+          button.append(name, kind);
+          button.addEventListener('click', () => {
+            map.closePopup();
+            map.setView(entry.marker.getLatLng(), 17);
+          });
+          item.append(button);
+          return item;
+        }));
+      });
+    }
+
+    // A normal scroll wheel moves the list sideways.
+    ownedList.addEventListener('wheel', (event) => {
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || ownedList.scrollWidth <= ownedList.clientWidth) return;
+      event.preventDefault();
+      ownedList.scrollLeft += event.deltaY;
+    }, { passive: false });
+
     // Adds a building to the map, or updates it if it is already there.
     function showBuilding(building) {
       const known = buildings.get(building.id);
@@ -401,6 +449,7 @@
         entry.marker.getElement().setAttribute('aria-label', entry.building.name);
         entry.marker.getTooltip().update();
         panel.refresh();
+        refreshOwned();
       };
       entry.refreshPrice = panel.refreshPrice;
       entry.refresh();
@@ -665,6 +714,7 @@
       showMessage('');
       buildings.forEach((entry) => entry.marker.remove());
       buildings.clear();
+      refreshOwned();
       settingsBox.hidden = true;
       setAccount(null);
       if (liveChannel) {
