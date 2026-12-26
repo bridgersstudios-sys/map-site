@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Map</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; font-family: system-ui, sans-serif; }
+    form { display: flex; gap: 8px; padding: 10px; }
+    input { flex: 1; min-width: 0; padding: 10px; font-size: 16px; }
+    button { padding: 10px 18px; font-size: 16px; cursor: pointer; }
+    iframe { flex: 1; width: 100%; border: 0; }
+  </style>
+</head>
+<body>
+  <form id="search">
+    <input id="address" type="text" placeholder="Enter an address" aria-label="Address" required>
+    <button type="submit">Search</button>
+  </form>
+
+  <iframe id="map" title="Google Map" src="https://www.google.com/maps?q=United+States&z=4&output=embed"></iframe>
+
+  <script>
+    const form = document.getElementById('search');
+    const input = document.getElementById('address');
+    const map = document.getElementById('map');
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const address = input.value.trim();
+      if (!address) return;
+      map.src = 'https://www.google.com/maps?q=' + encodeURIComponent(address) + '&z=17&output=embed';
+    });
+  </script>
+</body>
+</html>
