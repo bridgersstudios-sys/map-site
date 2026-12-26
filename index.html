@@ -17,17 +17,18 @@
     button:disabled { opacity: .6; cursor: default; }
     input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #8fd0ab; outline-offset: 1px; }
     #search button, #login-switch, #settings-cancel, #logout, #market-close { background: #fff; color: var(--green); }
-    #search button:hover, #login-switch:hover, #settings-cancel:hover, #logout:hover, #market-close:hover, #build:hover, #dark:hover { background: var(--green-light); color: var(--green-dark); }
+    #search button:hover, #login-switch:hover, #settings-cancel:hover, #logout:hover, #market-close:hover, #build:hover, .map-toggle:hover { background: var(--green-light); color: var(--green-dark); }
     #map .leaflet-bar a { color: var(--green); }
     #map .leaflet-bar a:hover { background: var(--green-light); }
     #message { margin: 0; padding: 10px; color: #b00020; }
     #message:empty { display: none; }
     #map { flex: 1; width: 100%; }
-    #map.dark { background: #1b1f1d; }
-    #map.dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.95) contrast(.9); }
-    #dark { display: block; width: 44px; height: 44px; padding: 8px; background: #fff; color: var(--green); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
-    #dark[aria-pressed="true"], #dark[aria-pressed="true"]:hover { background: var(--green); color: #fff; }
-    #dark svg { display: block; width: 100%; height: 100%; }
+    #map.dark, #map.satellite { background: #1b1f1d; }
+    #map.dark:not(.satellite) .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.95) contrast(.9); }
+    .satellite #dark { display: none; }
+    .map-toggle { display: block; width: 44px; height: 44px; padding: 8px; background: #fff; color: var(--green); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+    .map-toggle[aria-pressed="true"], .map-toggle[aria-pressed="true"]:hover { background: var(--green); color: #fff; }
+    .map-toggle svg { display: block; width: 100%; height: 100%; }
     #map.placing { cursor: crosshair; }
     #build { position: fixed; left: 16px; bottom: 32px; z-index: 1000; width: 60px; height: 60px; padding: 12px; border: 2px solid var(--green); border-radius: 12px; background: #fff; color: var(--green); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
     #build[aria-pressed="true"], #build[aria-pressed="true"]:hover { background: var(--green); color: #fff; }
@@ -147,37 +148,54 @@
 
     const map = L.map('map').setView([39.5, -98.35], 4);
 
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const streetLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-    }).addTo(map);
+    });
+    // US government imagery. It has no pictures past zoom 16, so closer views enlarge those.
+    const satelliteLayer = L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19,
+      maxNativeZoom: 16,
+      attribution: 'Imagery: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">USGS The National Map</a>'
+    });
 
-    // ---- Dark map ----
+    // ---- Map look ----
 
-    const darkControl = L.control({ position: 'topright' });
-    darkControl.onAdd = () => {
-      const button = L.DomUtil.create('button');
-      button.id = 'dark';
-      button.type = 'button';
-      button.title = 'Dark map';
-      button.setAttribute('aria-label', 'Dark map');
-      button.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg>';
-      const setDark = (on) => {
-        map.getContainer().classList.toggle('dark', on);
-        button.setAttribute('aria-pressed', String(on));
+    // Adds an on/off button to the top right of the map. The choice is remembered in this browser.
+    function addMapToggle(id, title, path, apply) {
+      const control = L.control({ position: 'topright' });
+      control.onAdd = () => {
+        const button = L.DomUtil.create('button', 'map-toggle');
+        button.id = id;
+        button.type = 'button';
+        button.title = title;
+        button.setAttribute('aria-label', title);
+        button.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="${path}"/></svg>`;
+        const key = 'map-site.' + id;
+        let on = false;
+        try { on = localStorage.getItem(key) === 'yes'; } catch (error) { console.error(error); }
+        const update = () => {
+          map.getContainer().classList.toggle(id, on);
+          button.setAttribute('aria-pressed', String(on));
+          if (apply) apply(on);
+        };
+        update();
+        L.DomEvent.disableClickPropagation(button);
+        button.addEventListener('click', () => {
+          on = !on;
+          update();
+          try { localStorage.setItem(key, on ? 'yes' : 'no'); } catch (error) { console.error(error); }
+        });
+        return button;
       };
-      let dark = false;
-      try { dark = localStorage.getItem('map-site.dark') === 'yes'; } catch (error) { console.error(error); }
-      setDark(dark);
-      L.DomEvent.disableClickPropagation(button);
-      button.addEventListener('click', () => {
-        dark = !dark;
-        setDark(dark);
-        try { localStorage.setItem('map-site.dark', dark ? 'yes' : 'no'); } catch (error) { console.error(error); }
-      });
-      return button;
-    };
-    darkControl.addTo(map);
+      control.addTo(map);
+    }
+
+    addMapToggle('satellite', 'Satellite map', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM9.500 4.400c.3 1.500 2 1.700 2.400 3 .5 1.700-1.700 1.900-2.300 3.300-.5 1.200.8 1.900 2.200 2.300 1.700.5 1.900 2 .9 3.400-.7 1-.6 2-1.400 3.500A8 8 0 0 1 4.600 9c1.700.4 1.700-1.400 2.600-2.200.8-.8 1.900-1 2.300-2.400zM15 5c1 .6 1.300 1.700 2.300 2 .8.300 1.300.2 1.800.8a8 8 0 0 1 .4 7.200c-1.400-.1-2.700-.7-2.900-2.200-.2-1.400-1.700-1.700-1.900-3.300C14.500 7.700 15.600 6.800 15 5z', (on) => {
+      (on ? streetLayer : satelliteLayer).remove();
+      (on ? satelliteLayer : streetLayer).addTo(map);
+    });
+    addMapToggle('dark', 'Dark map', 'M20.500 14.200A8.500 8.500 0 0 1 9.800 3.500a8.500 8.500 0 1 0 10.700 10.700z');
 
     function showMessage(text) {
       message.textContent = text;
@@ -572,7 +590,7 @@
       const entry = { building: { slots: 1, ...building } };
       const label = document.createElement('span');
       entry.marker = L.marker([building.lat, building.lng], { icon: buildingIcon })
-        .bindTooltip(label, { permanent: true, direction: 'bottom', offset: [0, 18] })
+        .bindTooltip(label, { direction: 'bottom', offset: [0, 18] })
         .addTo(map);
       const panel = makePanel(entry);
       entry.marker.bindPopup(panel.element, { minWidth: 250, maxWidth: 250 });
