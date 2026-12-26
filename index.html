@@ -71,8 +71,6 @@
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
 
-    let pin = null;
-
     function showMessage(text) {
       message.textContent = text;
       map.invalidateSize();
@@ -281,8 +279,6 @@
 
         const spot = [Number(results[0].lat), Number(results[0].lon)];
         map.setView(spot, 17);
-        if (pin) pin.setLatLng(spot);
-        else pin = L.marker(spot).addTo(map);
       } catch (error) {
         console.error(error);
         showMessage('Search is not working right now. Try again in a moment.');
