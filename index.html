@@ -17,14 +17,19 @@
     button:disabled { opacity: .6; cursor: default; }
     input:focus-visible, button:focus-visible { outline: 3px solid #8fd0ab; outline-offset: 1px; }
     #search button, #login-switch { background: #fff; color: var(--green); }
-    #search button:hover, #login-switch:hover, #build:hover { background: var(--green-light); color: var(--green-dark); }
+    #search button:hover, #login-switch:hover, #build:hover, #dark:hover { background: var(--green-light); color: var(--green-dark); }
     #map .leaflet-bar a { color: var(--green); }
     #map .leaflet-bar a:hover { background: var(--green-light); }
     #message { margin: 0; padding: 10px; color: #b00020; }
     #message:empty { display: none; }
     #map { flex: 1; width: 100%; }
+    #map.dark { background: #1b1f1d; }
+    #map.dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.95) contrast(.9); }
+    #dark { display: block; width: 44px; height: 44px; padding: 8px; background: #fff; color: var(--green); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+    #dark[aria-pressed="true"], #dark[aria-pressed="true"]:hover { background: var(--green); color: #fff; }
+    #dark svg { display: block; width: 100%; height: 100%; }
     #map.placing { cursor: crosshair; }
-    #build { position: fixed; right: 16px; bottom: 32px; z-index: 1000; width: 60px; height: 60px; padding: 12px; border: 2px solid var(--green); border-radius: 12px; background: #fff; color: var(--green); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+    #build { position: fixed; left: 16px; bottom: 32px; z-index: 1000; width: 60px; height: 60px; padding: 12px; border: 2px solid var(--green); border-radius: 12px; background: #fff; color: var(--green); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
     #build[aria-pressed="true"], #build[aria-pressed="true"]:hover { background: var(--green); color: #fff; }
     #build svg { display: block; width: 100%; height: 100%; }
     .building-icon { padding: 5px; border: 2px solid #fff; border-radius: 8px; background: var(--green); color: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .5); }
@@ -79,6 +84,33 @@
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
+
+    // ---- Dark map ----
+
+    const darkControl = L.control({ position: 'topright' });
+    darkControl.onAdd = () => {
+      const button = L.DomUtil.create('button');
+      button.id = 'dark';
+      button.type = 'button';
+      button.title = 'Dark map';
+      button.setAttribute('aria-label', 'Dark map');
+      button.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg>';
+      const setDark = (on) => {
+        map.getContainer().classList.toggle('dark', on);
+        button.setAttribute('aria-pressed', String(on));
+      };
+      let dark = false;
+      try { dark = localStorage.getItem('map-site.dark') === 'yes'; } catch (error) { console.error(error); }
+      setDark(dark);
+      L.DomEvent.disableClickPropagation(button);
+      button.addEventListener('click', () => {
+        dark = !dark;
+        setDark(dark);
+        try { localStorage.setItem('map-site.dark', dark ? 'yes' : 'no'); } catch (error) { console.error(error); }
+      });
+      return button;
+    };
+    darkControl.addTo(map);
 
     function showMessage(text) {
       message.textContent = text;
