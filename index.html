@@ -16,8 +16,8 @@
     button:hover { background: var(--green-dark); border-color: var(--green-dark); }
     button:disabled { opacity: .6; cursor: default; }
     input:focus-visible, button:focus-visible { outline: 3px solid #8fd0ab; outline-offset: 1px; }
-    #search button, #login-switch { background: #fff; color: var(--green); }
-    #search button:hover, #login-switch:hover, #build:hover, #dark:hover { background: var(--green-light); color: var(--green-dark); }
+    #search button, #login-switch, #settings-cancel { background: #fff; color: var(--green); }
+    #search button:hover, #login-switch:hover, #settings-cancel:hover, #build:hover, #dark:hover { background: var(--green-light); color: var(--green-dark); }
     #map .leaflet-bar a { color: var(--green); }
     #map .leaflet-bar a:hover { background: var(--green-light); }
     #message { margin: 0; padding: 10px; color: #b00020; }
@@ -35,13 +35,21 @@
     .building-icon { padding: 5px; border: 2px solid #fff; border-radius: 8px; background: var(--green); color: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .5); }
     .building-icon svg { display: block; width: 100%; height: 100%; }
     #search button { flex: none; }
-    #login { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 45, 24, .65); }
-    #login form { flex-direction: column; gap: 12px; width: 100%; max-width: 340px; padding: 24px; border-radius: 12px; background: #fff; }
-    #login h1 { margin: 0; font-size: 22px; color: var(--green); }
-    #login label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
-    #login input { flex: none; }
-    #login-message { margin: 0; color: #b00020; font-size: 14px; }
-    #login-message:empty { display: none; }
+    #money { align-self: center; padding: 0 6px; color: #fff; font-weight: 700; white-space: nowrap; }
+    #open-settings { width: 44px; padding: 8px; }
+    #open-settings svg { display: block; width: 100%; height: 100%; }
+    @media (max-width: 700px) {
+      #search { flex-wrap: wrap; }
+      #address { flex-basis: 60%; }
+      #money { margin-right: auto; }
+    }
+    .overlay { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 45, 24, .65); }
+    .overlay form { flex-direction: column; gap: 12px; width: 100%; max-width: 340px; padding: 24px; border-radius: 12px; background: #fff; }
+    .overlay h1 { margin: 0; font-size: 22px; color: var(--green); }
+    .overlay label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+    .overlay input { flex: none; }
+    .form-message { margin: 0; color: #b00020; font-size: 14px; }
+    .form-message:empty { display: none; }
     [hidden] { display: none !important; }
     .building-panel { display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
     .building-panel h2 { margin: 0; font-size: 18px; color: var(--green); overflow-wrap: anywhere; }
@@ -64,20 +72,33 @@
   <form id="search">
     <input id="address" type="text" placeholder="Enter an address" aria-label="Address" required>
     <button id="go" type="submit">Search</button>
+    <span id="money" hidden></span>
+    <button id="open-settings" type="button" aria-label="Settings" title="Settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
     <button id="logout" type="button" hidden>Log out</button>
   </form>
   <p id="message" role="status"></p>
 
   <div id="map"></div>
 
-  <div id="login" hidden>
+  <div id="login" class="overlay" hidden>
     <form id="login-form">
       <h1 id="login-title">Log in</h1>
       <label>Email <input id="email" type="email" autocomplete="email" required></label>
       <label>Password <input id="password" type="password" autocomplete="current-password" minlength="6" required></label>
-      <p id="login-message" role="alert"></p>
+      <p id="login-message" class="form-message" role="alert"></p>
       <button id="login-submit" type="submit">Log in</button>
       <button id="login-switch" type="button">Create an account</button>
+    </form>
+  </div>
+
+  <div id="settings" class="overlay" hidden>
+    <form id="settings-form">
+      <h1>Settings</h1>
+      <label>Currency <input id="currency" type="text" maxlength="12" autocomplete="off" required></label>
+      <label>Symbol <input id="symbol" type="text" maxlength="4" autocomplete="off" required></label>
+      <p id="settings-message" class="form-message" role="alert"></p>
+      <button id="settings-save" type="submit">Save</button>
+      <button id="settings-cancel" type="button">Cancel</button>
     </form>
   </div>
 
@@ -142,6 +163,40 @@
     let liveChannel = null;
     const buildings = new Map();
 
+    // ---- Money ----
+
+    const moneyText = document.getElementById('money');
+    let account = null;
+
+    // Only for showing the price. The database works out the real one in buy_slot, so change both together.
+    function slotPrice(slots) {
+      return 5000 * slots;
+    }
+
+    function formatMoney(amount) {
+      return (account ? account.symbol : '$') + amount.toLocaleString('en-US');
+    }
+
+    function setAccount(changes) {
+      account = changes && { ...account, ...changes };
+      moneyText.hidden = !account;
+      moneyText.textContent = account ? formatMoney(account.money) + ' ' + account.currency : '';
+      buildings.forEach((entry) => entry.refreshPrice());
+      map.invalidateSize(); // The top bar can change height on phones.
+    }
+
+    async function loadAccount() {
+      const player = playerId;
+      const { data, error } = await db.from('players').select('money, currency, symbol').eq('id', player).single();
+      if (player !== playerId) return;
+      if (error) {
+        console.error(error);
+        showMessage('Could not load your money. Refresh the page to try again.');
+        return;
+      }
+      setAccount(data);
+    }
+
     const buildButton = document.getElementById('build');
     buildButton.innerHTML = BUILDING_SVG;
     let placing = false;
@@ -178,6 +233,7 @@
         entry.marker.getTooltip().update();
         panel.refresh();
       };
+      entry.refreshPrice = panel.refreshPrice;
       entry.refresh();
       buildings.set(building.id, entry);
     }
@@ -195,7 +251,8 @@
         </form>
         <div><p class="count"></p><ul class="slots"></ul></div>
         <p class="error" role="alert"></p>
-        <button type="button" class="upgrade">Upgrade: add 1 slot</button>`;
+        <button type="button" class="upgrade"></button>
+        <p class="short" hidden>You don't have enough money for this yet.</p>`;
       const find = (selector) => element.querySelector(selector);
       const title = find('.title');
       const renameForm = find('.rename');
@@ -203,6 +260,7 @@
       const saveButton = find('.rename [type="submit"]');
       const upgradeButton = find('.upgrade');
       const errorText = find('.error');
+      let buying = false;
 
       function resize() {
         const popup = entry.marker.getPopup();
@@ -226,7 +284,15 @@
           slot.textContent = 'Empty';
           return slot;
         }));
+        refreshPrice();
         resize();
+      }
+      function refreshPrice() {
+        const price = slotPrice(entry.building.slots);
+        const short = !account || account.money < price;
+        upgradeButton.textContent = 'Add 1 slot: ' + formatMoney(price);
+        upgradeButton.disabled = buying || short;
+        find('.short').hidden = !account || !short;
       }
 
       find('.edit').addEventListener('click', () => {
@@ -259,22 +325,31 @@
       });
 
       upgradeButton.addEventListener('click', async () => {
-        upgradeButton.disabled = true;
+        const player = playerId;
+        buying = true;
+        refreshPrice();
         setError('');
-        const { data, error } = await db.rpc('upgrade_building', { building_id: entry.building.id, from_slots: entry.building.slots });
-        upgradeButton.disabled = false;
+        const { data, error } = await db.rpc('buy_slot', { building_id: entry.building.id, from_slots: entry.building.slots });
+        buying = false;
+        if (player !== playerId) return;
         if (error) {
           console.error(error);
-          setError('Could not upgrade the building. Try again.');
+          setError(error.message === 'Not enough money' ? 'You don\'t have enough money.' : 'Could not upgrade the building. Try again.');
+          refreshPrice();
           return;
         }
-        entry.building.slots = data;
+        entry.building.slots = data.slots;
         entry.refresh();
+        setAccount({ money: data.money });
       });
 
       return {
         element,
         refresh,
+        refreshPrice() {
+          refreshPrice();
+          resize();
+        },
         reset() {
           setError('');
           setRenaming(false);
@@ -348,6 +423,47 @@
       }
     }
 
+    // ---- Settings ----
+
+    const settingsBox = document.getElementById('settings');
+    const settingsButton = document.getElementById('open-settings');
+    const settingsMessage = document.getElementById('settings-message');
+    const settingsSave = document.getElementById('settings-save');
+    const currencyInput = document.getElementById('currency');
+    const symbolInput = document.getElementById('symbol');
+
+    settingsButton.addEventListener('click', () => {
+      if (!account) return;
+      currencyInput.value = account.currency;
+      symbolInput.value = account.symbol;
+      settingsMessage.textContent = '';
+      settingsBox.hidden = false;
+      currencyInput.focus();
+    });
+    document.getElementById('settings-cancel').addEventListener('click', () => { settingsBox.hidden = true; });
+
+    document.getElementById('settings-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const choice = { currency: currencyInput.value.trim(), symbol: symbolInput.value.trim() };
+      if (!choice.currency || !choice.symbol) {
+        settingsMessage.textContent = 'Fill in both boxes.';
+        return;
+      }
+      const player = playerId;
+      settingsSave.disabled = true;
+      settingsMessage.textContent = '';
+      const { data, error } = await db.from('players').update(choice).eq('id', player).select('currency, symbol');
+      settingsSave.disabled = false;
+      if (player !== playerId) return;
+      if (error || !data.length) {
+        console.error(error);
+        settingsMessage.textContent = 'Could not save. Try again.';
+        return;
+      }
+      setAccount(data[0]);
+      settingsBox.hidden = true;
+    });
+
     // ---- Accounts ----
 
     const loginBox = document.getElementById('login');
@@ -365,6 +481,7 @@
       loginBox.hidden = Boolean(id);
       buildButton.hidden = !id;
       logoutButton.hidden = !id;
+      settingsButton.hidden = !id;
       if (id === playerId) return;
 
       playerId = id;
@@ -373,6 +490,8 @@
       showMessage('');
       buildings.forEach((entry) => entry.marker.remove());
       buildings.clear();
+      settingsBox.hidden = true;
+      setAccount(null);
       if (liveChannel) {
         db.removeChannel(liveChannel);
         liveChannel = null;
@@ -385,10 +504,18 @@
         .on('postgres_changes', { event: '*', schema: 'public', table: 'buildings', filter: 'owner_id=eq.' + id }, (change) => {
           if (playerId === id && change.eventType !== 'DELETE') showBuilding(change.new);
         })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'players', filter: 'id=eq.' + id }, (change) => {
+          const { money, currency, symbol } = change.new;
+          if (playerId === id) setAccount({ money, currency, symbol });
+        })
         .subscribe((status) => {
           // Runs on connect and on every reconnect, so nothing is missed in between.
-          if (status === 'SUBSCRIBED' && playerId === id) loadBuildings();
+          if (status === 'SUBSCRIBED' && playerId === id) {
+            loadAccount();
+            loadBuildings();
+          }
         });
+      loadAccount();
       loadBuildings();
     }
 
