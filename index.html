@@ -20,6 +20,15 @@
     #build svg { display: block; width: 100%; height: 100%; }
     .building-icon { padding: 5px; border: 2px solid #fff; border-radius: 8px; background: #1f4e8c; color: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .5); }
     .building-icon svg { display: block; width: 100%; height: 100%; }
+    #search button { flex: none; }
+    #login { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 30, 50, .6); }
+    #login form { flex-direction: column; gap: 12px; width: 100%; max-width: 340px; padding: 24px; border-radius: 12px; background: #fff; }
+    #login h1 { margin: 0; font-size: 22px; }
+    #login label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+    #login input { flex: none; }
+    #login-message { margin: 0; color: #b00020; font-size: 14px; }
+    #login-message:empty { display: none; }
+    [hidden] { display: none !important; }
     .name-form { padding: 0; }
     .name-form input { width: 170px; flex: none; }
   </style>
@@ -28,14 +37,27 @@
   <form id="search">
     <input id="address" type="text" placeholder="Enter an address" aria-label="Address" required>
     <button id="go" type="submit">Search</button>
+    <button id="logout" type="button" hidden>Log out</button>
   </form>
   <p id="message" role="status"></p>
 
   <div id="map"></div>
 
-  <button id="build" type="button" aria-label="Place a building" title="Place a building" aria-pressed="false"></button>
+  <div id="login" hidden>
+    <form id="login-form">
+      <h1 id="login-title">Log in</h1>
+      <label>Email <input id="email" type="email" autocomplete="email" required></label>
+      <label>Password <input id="password" type="password" autocomplete="current-password" minlength="6" required></label>
+      <p id="login-message" role="alert"></p>
+      <button id="login-submit" type="submit">Log in</button>
+      <button id="login-switch" type="button">Create an account</button>
+    </form>
+  </div>
+
+  <button id="build" hidden type="button" aria-label="Place a building" title="Place a building" aria-pressed="false"></button>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="https://unpkg.com/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin=""></script>
   <script>
     const form = document.getElementById('search');
     const input = document.getElementById('address');
@@ -61,22 +83,12 @@
     const BUILDING_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M4 2h16v20h-6v-5h-4v5H4V2zm3 3v3h3V5H7zm7 0v3h3V5h-3zM7 11v3h3v-3H7zm7 0v3h3v-3h-3z"/></svg>';
     const buildingIcon = L.divIcon({ className: 'building-icon', html: BUILDING_SVG, iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -18] });
 
-    // All saving goes through here, so it can be pointed at an online database later.
-    const store = {
-      key: 'map-site.buildings',
-      load() {
-        try {
-          const saved = JSON.parse(localStorage.getItem(this.key));
-          return Array.isArray(saved) ? saved : [];
-        } catch (error) {
-          console.error(error);
-          return [];
-        }
-      },
-      add(building) {
-        localStorage.setItem(this.key, JSON.stringify([...this.load(), building]));
-      }
-    };
+    // This key is meant to be public. The database rules decide what each player can see and do.
+    const db = supabase.createClient('https://ymabjcruyjxutrcqxvnr.supabase.co', 'sb_publishable_H8SfOVlKqq8-uSRLAOEZnQ_GeXjYlPZ');
+
+    let playerId = null;
+    let liveChannel = null;
+    const buildings = new Map();
 
     const buildButton = document.getElementById('build');
     buildButton.innerHTML = BUILDING_SVG;
@@ -89,11 +101,13 @@
     }
 
     function showBuilding(building) {
+      if (buildings.has(building.id)) return;
       const label = document.createElement('span');
       label.textContent = building.name;
-      L.marker([building.lat, building.lng], { icon: buildingIcon, alt: building.name })
+      const marker = L.marker([building.lat, building.lng], { icon: buildingIcon, alt: building.name })
         .bindTooltip(label, { permanent: true, direction: 'bottom', offset: [0, 18] })
         .addTo(map);
+      buildings.set(building.id, marker);
     }
 
     function askForName(spot) {
@@ -101,21 +115,28 @@
       nameForm.className = 'name-form';
       nameForm.innerHTML = '<input type="text" maxlength="60" placeholder="Building name" aria-label="Building name" required><button type="submit">Place</button>';
       const nameInput = nameForm.querySelector('input');
+      const buildingId = crypto.randomUUID();
 
       const preview = L.marker(spot, { icon: buildingIcon, interactive: false, opacity: 0.6 }).addTo(map);
       const popup = L.popup({ offset: [0, -14], maxWidth: 320, minWidth: 260 }).setLatLng(spot).setContent(nameForm);
       popup.on('remove', () => preview.remove());
 
-      nameForm.addEventListener('submit', (event) => {
+      nameForm.addEventListener('submit', async (event) => {
         event.preventDefault();
         const name = nameInput.value.trim();
-        if (!name) return;
-        const building = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name, lat: spot.lat, lng: spot.lng };
-        try {
-          store.add(building);
-        } catch (error) {
+        const placeButton = nameForm.querySelector('button');
+        if (!name || placeButton.disabled) return;
+        placeButton.disabled = true;
+        showMessage('');
+        const player = playerId;
+        // Making the id once means a retry can never place the building twice.
+        const building = { id: buildingId, name, lat: spot.lat, lng: spot.lng };
+        const { error } = await db.from('buildings').insert(building);
+        placeButton.disabled = false;
+        if (player !== playerId) return;
+        if (error && error.code !== '23505') {
           console.error(error);
-          showMessage('Could not save the building in this browser.');
+          showMessage('Could not save the building. Check your connection and try again.');
           return;
         }
         map.closePopup(popup);
@@ -139,7 +160,104 @@
       askForName(event.latlng.wrap());
     });
 
-    store.load().forEach(showBuilding);
+    async function loadBuildings() {
+      const player = playerId;
+      const pageSize = 1000;
+      for (let from = 0; ; from += pageSize) {
+        const { data, error } = await db.from('buildings').select('id, name, lat, lng').order('id').range(from, from + pageSize - 1);
+        if (player !== playerId) return;
+        if (error) {
+          console.error(error);
+          showMessage('Could not load your buildings. Refresh the page to try again.');
+          return;
+        }
+        data.forEach(showBuilding);
+        if (data.length < pageSize) return;
+      }
+    }
+
+    // ---- Accounts ----
+
+    const loginBox = document.getElementById('login');
+    const loginForm = document.getElementById('login-form');
+    const loginTitle = document.getElementById('login-title');
+    const loginMessage = document.getElementById('login-message');
+    const loginSubmit = document.getElementById('login-submit');
+    const loginSwitch = document.getElementById('login-switch');
+    const emailInput = document.getElementById('email');
+    const passwordInput = document.getElementById('password');
+    const logoutButton = document.getElementById('logout');
+    let creating = false;
+
+    function setPlayer(id) {
+      loginBox.hidden = Boolean(id);
+      buildButton.hidden = !id;
+      logoutButton.hidden = !id;
+      if (id === playerId) return;
+
+      playerId = id;
+      map.closePopup();
+      setPlacing(false);
+      showMessage('');
+      buildings.forEach((marker) => marker.remove());
+      buildings.clear();
+      if (liveChannel) {
+        db.removeChannel(liveChannel);
+        liveChannel = null;
+      }
+      if (!id) return;
+
+      passwordInput.value = '';
+      // Buildings placed on another device show up here right away.
+      liveChannel = db.channel('buildings-' + id)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'buildings', filter: 'owner_id=eq.' + id }, (change) => {
+          if (playerId === id) showBuilding(change.new);
+        })
+        .subscribe((status) => {
+          // Runs on connect and on every reconnect, so nothing is missed in between.
+          if (status === 'SUBSCRIBED' && playerId === id) loadBuildings();
+        });
+      loadBuildings();
+    }
+
+    // Supabase asks for no database calls inside this callback, so they run just after it.
+    db.auth.onAuthStateChange((event, session) => {
+      const id = session ? session.user.id : null;
+      setTimeout(() => setPlayer(id), 0);
+    });
+
+    loginSwitch.addEventListener('click', () => {
+      creating = !creating;
+      loginTitle.textContent = loginSubmit.textContent = creating ? 'Create account' : 'Log in';
+      loginSwitch.textContent = creating ? 'I already have an account' : 'Create an account';
+      passwordInput.autocomplete = creating ? 'new-password' : 'current-password';
+      loginMessage.textContent = '';
+    });
+
+    loginForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      loginMessage.textContent = '';
+      loginSubmit.disabled = loginSwitch.disabled = true;
+      const details = { email: emailInput.value.trim(), password: passwordInput.value };
+      try {
+        const { data, error } = creating ? await db.auth.signUp(details) : await db.auth.signInWithPassword(details);
+        if (error) loginMessage.textContent = error.message;
+        else if (!data.session) loginMessage.textContent = 'Check your email to confirm your account, then log in.';
+      } catch (error) {
+        console.error(error);
+        loginMessage.textContent = 'Could not reach the server. Try again in a moment.';
+      } finally {
+        loginSubmit.disabled = loginSwitch.disabled = false;
+      }
+    });
+
+    logoutButton.addEventListener('click', async () => {
+      const { error } = await db.auth.signOut({ scope: 'local' });
+      if (error) {
+        console.error(error);
+        showMessage('Could not log out. Try again in a moment.');
+      }
+    });
 
     // ---- Address search ----
 
