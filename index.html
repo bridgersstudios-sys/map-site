@@ -43,6 +43,19 @@
     #login-message { margin: 0; color: #b00020; font-size: 14px; }
     #login-message:empty { display: none; }
     [hidden] { display: none !important; }
+    .building-panel { display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
+    .building-panel h2 { margin: 0; font-size: 18px; color: var(--green); overflow-wrap: anywhere; }
+    .building-panel p { margin: 0; }
+    .building-panel .title { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 14px; }
+    .building-panel .rename { padding: 0; flex-wrap: wrap; }
+    .building-panel .rename input { flex: 1 1 100%; }
+    .building-panel .small { padding: 6px 12px; font-size: 14px; }
+    .building-panel .plain { background: #fff; color: var(--green); }
+    .building-panel .plain:hover { background: var(--green-light); color: var(--green-dark); }
+    .building-panel .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: 150px; margin: 6px 0 0; padding: 0; overflow-y: auto; list-style: none; }
+    .building-panel .slots li { padding: 12px 0; border: 2px dashed #9cc7af; border-radius: 8px; color: #4d6b5a; font-size: 12px; text-align: center; }
+    .building-panel .error { color: #b00020; }
+    .building-panel .error:empty { display: none; }
     .name-form { padding: 0; }
     .name-form input { width: 170px; flex: none; }
   </style>
@@ -139,14 +152,134 @@
       map.getContainer().classList.toggle('placing', on);
     }
 
+    // Adds a building to the map, or updates it if it is already there.
     function showBuilding(building) {
-      if (buildings.has(building.id)) return;
+      const known = buildings.get(building.id);
+      if (known) {
+        Object.assign(known.building, building);
+        known.refresh();
+        return;
+      }
+
+      const entry = { building: { slots: 1, ...building } };
       const label = document.createElement('span');
-      label.textContent = building.name;
-      const marker = L.marker([building.lat, building.lng], { icon: buildingIcon, alt: building.name })
+      entry.marker = L.marker([building.lat, building.lng], { icon: buildingIcon })
         .bindTooltip(label, { permanent: true, direction: 'bottom', offset: [0, 18] })
         .addTo(map);
-      buildings.set(building.id, marker);
+      const panel = makePanel(entry);
+      entry.marker.bindPopup(panel.element, { minWidth: 250, maxWidth: 250 });
+      entry.marker.on('popupopen', () => {
+        setPlacing(false);
+        panel.reset();
+      });
+      entry.refresh = () => {
+        label.textContent = entry.building.name;
+        entry.marker.getElement().setAttribute('aria-label', entry.building.name);
+        entry.marker.getTooltip().update();
+        panel.refresh();
+      };
+      entry.refresh();
+      buildings.set(building.id, entry);
+    }
+
+    // What you see after clicking a building.
+    function makePanel(entry) {
+      const element = document.createElement('div');
+      element.className = 'building-panel';
+      element.innerHTML = `
+        <div class="title"><h2></h2><button type="button" class="small plain edit">Rename</button></div>
+        <form class="rename" hidden>
+          <input type="text" maxlength="60" aria-label="New building name" required>
+          <button type="submit" class="small">Save</button>
+          <button type="button" class="small plain cancel">Cancel</button>
+        </form>
+        <div><p class="count"></p><ul class="slots"></ul></div>
+        <p class="error" role="alert"></p>
+        <button type="button" class="upgrade">Upgrade: add 1 slot</button>`;
+      const find = (selector) => element.querySelector(selector);
+      const title = find('.title');
+      const renameForm = find('.rename');
+      const renameInput = find('.rename input');
+      const saveButton = find('.rename [type="submit"]');
+      const upgradeButton = find('.upgrade');
+      const errorText = find('.error');
+
+      function resize() {
+        const popup = entry.marker.getPopup();
+        if (popup && popup.isOpen()) popup.update();
+      }
+      function setRenaming(on) {
+        title.hidden = on;
+        renameForm.hidden = !on;
+        resize();
+      }
+      function setError(text) {
+        errorText.textContent = text;
+        resize();
+      }
+      function refresh() {
+        const { name, slots } = entry.building;
+        find('h2').textContent = name;
+        find('.count').textContent = 'Vehicle slots: ' + slots;
+        find('.slots').replaceChildren(...Array.from({ length: slots }, () => {
+          const slot = document.createElement('li');
+          slot.textContent = 'Empty';
+          return slot;
+        }));
+        resize();
+      }
+
+      find('.edit').addEventListener('click', () => {
+        setError('');
+        renameInput.value = entry.building.name;
+        setRenaming(true);
+        renameInput.select();
+      });
+      find('.cancel').addEventListener('click', () => {
+        setError('');
+        setRenaming(false);
+      });
+
+      renameForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const name = renameInput.value.trim();
+        if (!name || saveButton.disabled) return;
+        saveButton.disabled = true;
+        setError('');
+        const { data, error } = await db.from('buildings').update({ name }).eq('id', entry.building.id).select('name');
+        saveButton.disabled = false;
+        if (error || !data.length) {
+          console.error(error);
+          setError('Could not rename the building. Try again.');
+          return;
+        }
+        entry.building.name = data[0].name;
+        entry.refresh();
+        setRenaming(false);
+      });
+
+      upgradeButton.addEventListener('click', async () => {
+        upgradeButton.disabled = true;
+        setError('');
+        const { data, error } = await db.rpc('upgrade_building', { building_id: entry.building.id, from_slots: entry.building.slots });
+        upgradeButton.disabled = false;
+        if (error) {
+          console.error(error);
+          setError('Could not upgrade the building. Try again.');
+          return;
+        }
+        entry.building.slots = data;
+        entry.refresh();
+      });
+
+      return {
+        element,
+        refresh,
+        reset() {
+          setError('');
+          setRenaming(false);
+        }
+      };
     }
 
     function askForName(spot) {
@@ -203,7 +336,7 @@
       const player = playerId;
       const pageSize = 1000;
       for (let from = 0; ; from += pageSize) {
-        const { data, error } = await db.from('buildings').select('id, name, lat, lng').order('id').range(from, from + pageSize - 1);
+        const { data, error } = await db.from('buildings').select('id, name, lat, lng, slots').order('id').range(from, from + pageSize - 1);
         if (player !== playerId) return;
         if (error) {
           console.error(error);
@@ -238,7 +371,7 @@
       map.closePopup();
       setPlacing(false);
       showMessage('');
-      buildings.forEach((marker) => marker.remove());
+      buildings.forEach((entry) => entry.marker.remove());
       buildings.clear();
       if (liveChannel) {
         db.removeChannel(liveChannel);
@@ -247,10 +380,10 @@
       if (!id) return;
 
       passwordInput.value = '';
-      // Buildings placed on another device show up here right away.
+      // Buildings placed or changed on another device show up here right away.
       liveChannel = db.channel('buildings-' + id)
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'buildings', filter: 'owner_id=eq.' + id }, (change) => {
-          if (playerId === id) showBuilding(change.new);
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'buildings', filter: 'owner_id=eq.' + id }, (change) => {
+          if (playerId === id && change.eventType !== 'DELETE') showBuilding(change.new);
         })
         .subscribe((status) => {
           // Runs on connect and on every reconnect, so nothing is missed in between.
