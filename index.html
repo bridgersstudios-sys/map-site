@@ -14,6 +14,14 @@
     #message { margin: 0; padding: 0 10px 10px; color: #b00020; }
     #message:empty { display: none; }
     #map { flex: 1; width: 100%; }
+    #map.placing { cursor: crosshair; }
+    #build { position: fixed; right: 16px; bottom: 32px; z-index: 1000; width: 60px; height: 60px; padding: 12px; border: 2px solid #1f4e8c; border-radius: 12px; background: #fff; color: #1f4e8c; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+    #build[aria-pressed="true"] { background: #1f4e8c; color: #fff; }
+    #build svg { display: block; width: 100%; height: 100%; }
+    .building-icon { padding: 5px; border: 2px solid #fff; border-radius: 8px; background: #1f4e8c; color: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .5); }
+    .building-icon svg { display: block; width: 100%; height: 100%; }
+    .name-form { padding: 0; }
+    .name-form input { width: 170px; flex: none; }
   </style>
 </head>
 <body>
@@ -24,6 +32,8 @@
   <p id="message" role="status"></p>
 
   <div id="map"></div>
+
+  <button id="build" type="button" aria-label="Place a building" title="Place a building" aria-pressed="false"></button>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script>
@@ -45,6 +55,93 @@
       message.textContent = text;
       map.invalidateSize();
     }
+
+    // ---- Buildings ----
+
+    const BUILDING_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M4 2h16v20h-6v-5h-4v5H4V2zm3 3v3h3V5H7zm7 0v3h3V5h-3zM7 11v3h3v-3H7zm7 0v3h3v-3h-3z"/></svg>';
+    const buildingIcon = L.divIcon({ className: 'building-icon', html: BUILDING_SVG, iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -18] });
+
+    // All saving goes through here, so it can be pointed at an online database later.
+    const store = {
+      key: 'map-site.buildings',
+      load() {
+        try {
+          const saved = JSON.parse(localStorage.getItem(this.key));
+          return Array.isArray(saved) ? saved : [];
+        } catch (error) {
+          console.error(error);
+          return [];
+        }
+      },
+      add(building) {
+        localStorage.setItem(this.key, JSON.stringify([...this.load(), building]));
+      }
+    };
+
+    const buildButton = document.getElementById('build');
+    buildButton.innerHTML = BUILDING_SVG;
+    let placing = false;
+
+    function setPlacing(on) {
+      placing = on;
+      buildButton.setAttribute('aria-pressed', String(on));
+      map.getContainer().classList.toggle('placing', on);
+    }
+
+    function showBuilding(building) {
+      const label = document.createElement('span');
+      label.textContent = building.name;
+      L.marker([building.lat, building.lng], { icon: buildingIcon, alt: building.name })
+        .bindTooltip(label, { permanent: true, direction: 'bottom', offset: [0, 18] })
+        .addTo(map);
+    }
+
+    function askForName(spot) {
+      const nameForm = document.createElement('form');
+      nameForm.className = 'name-form';
+      nameForm.innerHTML = '<input type="text" maxlength="60" placeholder="Building name" aria-label="Building name" required><button type="submit">Place</button>';
+      const nameInput = nameForm.querySelector('input');
+
+      const preview = L.marker(spot, { icon: buildingIcon, interactive: false, opacity: 0.6 }).addTo(map);
+      const popup = L.popup({ offset: [0, -14], maxWidth: 320, minWidth: 260 }).setLatLng(spot).setContent(nameForm);
+      popup.on('remove', () => preview.remove());
+
+      nameForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const name = nameInput.value.trim();
+        if (!name) return;
+        const building = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name, lat: spot.lat, lng: spot.lng };
+        try {
+          store.add(building);
+        } catch (error) {
+          console.error(error);
+          showMessage('Could not save the building in this browser.');
+          return;
+        }
+        map.closePopup(popup);
+        showBuilding(building);
+      });
+
+      popup.openOn(map);
+      nameInput.focus();
+    }
+
+    buildButton.addEventListener('click', () => {
+      map.closePopup();
+      setPlacing(!placing);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') setPlacing(false);
+    });
+    map.on('click', (event) => {
+      if (!placing) return;
+      setPlacing(false);
+      askForName(event.latlng.wrap());
+    });
+
+    store.load().forEach(showBuilding);
+
+    // ---- Address search ----
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
