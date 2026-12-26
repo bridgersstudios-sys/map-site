@@ -33,7 +33,7 @@
     #build { position: fixed; left: 16px; bottom: 32px; z-index: 1000; width: 60px; height: 60px; padding: 12px; border: 2px solid var(--green); border-radius: 12px; background: #fff; color: var(--green); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
     #build[aria-pressed="true"], #build[aria-pressed="true"]:hover { background: var(--green); color: #fff; }
     #build svg { display: block; width: 100%; height: 100%; }
-    #owned { position: fixed; left: 88px; bottom: 32px; z-index: 1000; width: 260px; max-width: calc(100vw - 104px); max-height: min(232px, 35vh); margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; border: 2px solid var(--green); border-radius: 12px; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); list-style: none; }
+    #owned { position: fixed; left: 88px; bottom: 32px; z-index: 1000; width: 260px; max-width: calc(100vw - 104px); max-height: 110px; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; border: 2px solid var(--green); border-radius: 12px; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); list-style: none; }
     #owned:empty { display: none; }
     #owned li + li { border-top: 1px solid #cfe3d7; }
     #owned button { display: block; width: 100%; padding: 8px 14px; border: 0; border-radius: 0; background: #fff; color: var(--green); text-align: left; line-height: 1.3; }
@@ -87,6 +87,14 @@
     .building-panel .error { color: #b00020; }
     .building-panel .error:empty { display: none; }
     .name-form { flex-direction: column; padding: 14px 0 0; }
+    .name-form fieldset { display: flex; gap: 6px; margin: 0; padding: 0; border: 0; }
+    .name-form legend { margin-bottom: 6px; padding: 0; font-size: 14px; }
+    .name-form label { position: relative; flex: 1; padding: 8px 2px; border: 2px solid #cfe3d7; border-radius: 8px; color: var(--green); font-size: 12px; font-weight: 600; text-align: center; cursor: pointer; }
+    .name-form label:hover, .name-form label:has(:checked) { background: var(--green-light); }
+    .name-form label:has(:checked) { border-color: var(--green); }
+    .name-form label:has(:focus-visible) { outline: 3px solid #8fd0ab; outline-offset: 1px; }
+    .name-form label svg { display: block; width: 56px; margin: 0 auto 4px; }
+    .name-form [type="radio"] { position: absolute; left: 50%; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; }
     .name-form p { margin: 0; font-size: 14px; }
     .name-form .error { color: #b00020; }
     .name-form .error:empty { display: none; }
@@ -558,7 +566,7 @@
 
     async function loadVehicleTypes() {
       const player = playerId;
-      const { data, error } = await db.from('vehicle_types').select('type, name, price').order('price');
+      const { data, error } = await db.from('vehicle_types').select('type, name, price, free_with_yard').order('price');
       if (player !== playerId) return;
       if (error) {
         console.error(error);
@@ -767,16 +775,27 @@
     function askForName(spot) {
       const nameForm = document.createElement('form');
       nameForm.className = 'name-form';
-      nameForm.innerHTML = '<input type="text" maxlength="60" placeholder="Yard name" aria-label="Yard name" required><button type="submit"></button><p class="error" role="alert"></p>';
+      nameForm.innerHTML = '<input type="text" maxlength="60" placeholder="Yard name" aria-label="Yard name" required><fieldset><legend>Pick your free truck</legend></fieldset><button type="submit"></button><p class="error" role="alert"></p>';
       const errorText = nameForm.querySelector('.error');
       const placeButton = nameForm.querySelector('button');
       placeButton.textContent = 'Place Yard: ' + formatMoney(YARD_PRICE);
-      if (!account || account.money < YARD_PRICE) {
+      if (!account || !vehicleTypes.length) {
+        placeButton.disabled = true;
+        errorText.textContent = 'The game is still loading. Close this and try again.';
+      } else if (account.money < YARD_PRICE) {
         placeButton.disabled = true;
         errorText.textContent = 'You don\'t have enough money for a Yard.';
       }
       const nameInput = nameForm.querySelector('input');
+      nameForm.querySelector('fieldset').append(...vehicleTypes.filter((item) => item.free_with_yard).map((item) => {
+        const label = document.createElement('label');
+        label.innerHTML = '<input type="radio" name="truck" required>' + truckPicture(item.type);
+        label.querySelector('input').value = item.type;
+        label.append(item.name);
+        return label;
+      }));
       const buildingId = crypto.randomUUID();
+      const truckId = crypto.randomUUID();
 
       const preview = L.marker(spot, { icon: buildingIcon, interactive: false, opacity: 0.6 }).addTo(map);
       const popup = L.popup({ offset: [0, -14], maxWidth: 320, minWidth: 260 }).setLatLng(spot).setContent(nameForm);
@@ -785,13 +804,14 @@
       nameForm.addEventListener('submit', async (event) => {
         event.preventDefault();
         const name = nameInput.value.trim();
-        if (!name || placeButton.disabled) return;
+        const truck = nameForm.elements.truck && nameForm.elements.truck.value;
+        if (!name || !truck || placeButton.disabled) return;
         placeButton.disabled = true;
         errorText.textContent = '';
         const player = playerId;
         // Making the id once means a retry can never place the building twice.
         const building = { id: buildingId, name, lat: spot.lat, lng: spot.lng };
-        const { data, error } = await db.rpc('buy_yard', { yard_id: building.id, yard_name: name, yard_lat: spot.lat, yard_lng: spot.lng });
+        const { data, error } = await db.rpc('buy_yard', { yard_id: building.id, yard_name: name, yard_lat: spot.lat, yard_lng: spot.lng, truck_id: truckId, truck_type: truck });
         placeButton.disabled = false;
         if (player !== playerId) return;
         if (error) {
@@ -803,6 +823,7 @@
         setAccount({ money: data.money });
         map.closePopup(popup);
         showBuilding(building);
+        showVehicle({ id: truckId, building_id: buildingId, type: truck, created_at: new Date().toISOString() });
       });
 
       popup.openOn(map);
