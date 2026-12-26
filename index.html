@@ -16,8 +16,8 @@
     button:hover { background: var(--green-dark); border-color: var(--green-dark); }
     button:disabled { opacity: .6; cursor: default; }
     input:focus-visible, button:focus-visible { outline: 3px solid #8fd0ab; outline-offset: 1px; }
-    #search button, #login-switch, #settings-cancel { background: #fff; color: var(--green); }
-    #search button:hover, #login-switch:hover, #settings-cancel:hover, #build:hover, #dark:hover { background: var(--green-light); color: var(--green-dark); }
+    #search button, #login-switch, #settings-cancel, #logout { background: #fff; color: var(--green); }
+    #search button:hover, #login-switch:hover, #settings-cancel:hover, #logout:hover, #build:hover, #dark:hover { background: var(--green-light); color: var(--green-dark); }
     #map .leaflet-bar a { color: var(--green); }
     #map .leaflet-bar a:hover { background: var(--green-light); }
     #message { margin: 0; padding: 10px; color: #b00020; }
@@ -35,19 +35,21 @@
     .building-icon { padding: 5px; border: 2px solid #fff; border-radius: 8px; background: var(--green); color: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .5); }
     .building-icon svg { display: block; width: 100%; height: 100%; }
     #search button { flex: none; }
-    #money { align-self: center; padding: 0 6px; color: #fff; font-weight: 700; white-space: nowrap; }
+    #address { flex: 0 1 280px; }
+    #money { align-self: center; margin-left: auto; padding: 0 6px; color: #fff; font-weight: 700; white-space: nowrap; }
     #open-settings { width: 44px; padding: 8px; }
     #open-settings svg { display: block; width: 100%; height: 100%; }
     @media (max-width: 700px) {
       #search { flex-wrap: wrap; }
-      #address { flex-basis: 60%; }
-      #money { margin-right: auto; }
+      #address { flex: 1 1 60%; }
+      #money { margin-left: 0; margin-right: auto; }
     }
     .overlay { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 45, 24, .65); }
     .overlay form { flex-direction: column; gap: 12px; width: 100%; max-width: 340px; padding: 24px; border-radius: 12px; background: #fff; }
     .overlay h1 { margin: 0; font-size: 22px; color: var(--green); }
     .overlay label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
     .overlay input { flex: none; }
+    #logout { margin-top: 12px; }
     .form-message { margin: 0; color: #b00020; font-size: 14px; }
     .form-message:empty { display: none; }
     [hidden] { display: none !important; }
@@ -74,7 +76,6 @@
     <button id="go" type="submit">Search</button>
     <span id="money" hidden></span>
     <button id="open-settings" type="button" aria-label="Settings" title="Settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
-    <button id="logout" type="button" hidden>Log out</button>
   </form>
   <p id="message" role="status"></p>
 
@@ -99,6 +100,7 @@
       <p id="settings-message" class="form-message" role="alert"></p>
       <button id="settings-save" type="submit">Save</button>
       <button id="settings-cancel" type="button">Cancel</button>
+      <button id="logout" type="button">Log out</button>
     </form>
   </div>
 
@@ -433,9 +435,10 @@
     const symbolInput = document.getElementById('symbol');
 
     settingsButton.addEventListener('click', () => {
-      if (!account) return;
-      currencyInput.value = account.currency;
-      symbolInput.value = account.symbol;
+      // Opens even if the money did not load, so logging out always works.
+      currencyInput.value = account ? account.currency : '';
+      symbolInput.value = account ? account.symbol : '';
+      settingsSave.disabled = !account;
       settingsMessage.textContent = '';
       settingsBox.hidden = false;
       currencyInput.focus();
@@ -480,7 +483,6 @@
     function setPlayer(id) {
       loginBox.hidden = Boolean(id);
       buildButton.hidden = !id;
-      logoutButton.hidden = !id;
       settingsButton.hidden = !id;
       if (id === playerId) return;
 
@@ -554,7 +556,7 @@
       const { error } = await db.auth.signOut({ scope: 'local' });
       if (error) {
         console.error(error);
-        showMessage('Could not log out. Try again in a moment.');
+        settingsMessage.textContent = 'Could not log out. Try again in a moment.';
       }
     });
 
