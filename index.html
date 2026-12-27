@@ -106,9 +106,9 @@
     .overlay { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 45, 24, .65); }
     .overlay form, .overlay .card { flex-direction: column; gap: 12px; width: 100%; max-width: 340px; padding: 24px; border-radius: 12px; background: var(--surface); }
     .overlay .card { display: flex; max-height: 100%; overflow-y: auto; }
-    #vehicle .title { display: flex; align-items: center; gap: 12px; }
+    #vehicle .title { display: flex; align-items: center; gap: 8px; }
     #vehicle .title > div { flex: 1; min-width: 0; }
-    #vehicle h1 { overflow-wrap: anywhere; }
+    #vehicle h1 { font-size: 18px; overflow-wrap: anywhere; }
     #vehicle p { margin: 0; font-size: 14px; }
     #vehicle-picture .truck-image { width: 84px; height: 60px; }
     #vehicle-picture svg { display: block; width: 84px; color: var(--accent); }
@@ -219,7 +219,7 @@
     .building-panel .plain:hover { background: var(--soft); color: var(--accent-strong); }
     .building-panel .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: 150px; margin: 6px 0 0; padding: 0; overflow-y: auto; list-style: none; }
     .building-panel .slots li { padding: 12px 0; border: 2px dashed var(--dash); border-radius: 8px; color: var(--muted); font-size: 12px; text-align: center; }
-    .building-panel .slots button { width: 100%; height: 100%; padding: 6px 2px; border: 0; background: none; color: inherit; font-size: 12px; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; }
+    .building-panel .slots button { width: 100%; height: 100%; padding: 6px 0; border: 0; background: none; color: inherit; font-size: 11px; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; }
     .building-panel .slots button:hover { background: var(--soft-hover); }
     .building-panel .slots li.filled { padding: 0; border-style: solid; border-color: var(--edge); background: var(--soft); color: var(--accent-strong); font-weight: 600; line-height: 1.15; }
     .building-panel .slots li.not-ready { border-style: dashed; }
@@ -828,13 +828,17 @@
       // Forks reaching over the cab, carrying a dumpster.
       front_loader: '<path d="M8 8h33v17H8z"/><path d="M30 6V3h27v5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M52 7h10l-1.500 7h-7z"/>',
       // Arm on the side, holding a bin.
-      side_loader: '<path fill-rule="evenodd" d="M6 6h37v19H6zM17 9v13h15V9z"/><path d="M20 12h9l-1 9h-7zM19 10h11v1.500H19z"/>'
+      side_loader: '<path fill-rule="evenodd" d="M6 6h37v19H6zM17 9v13h15V9z"/><path d="M20 12h9l-1 9h-7zM19 10h11v1.500H19z"/>',
+      // Low frame with a lift arm, tipping a dumpster off the back.
+      container_delivery: '<path d="M6 21h39v4H6z"/><path d="M41 21V12L24 17" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M4 9l19-7 4 12-17 6z"/>'
     };
 
     function truckPicture(type) {
-      return '<svg viewBox="0 0 64 34" fill="currentColor" aria-hidden="true">' + (TRUCK_PARTS[(vehicleType(type) || {}).category] || '<path d="M8 6h35v19H8z"/>') +
+      const { category } = vehicleType(type) || {};
+      const wheels = category === 'container_delivery' ? [17, 52] : [15, 27, 52];
+      return '<svg viewBox="0 0 64 34" fill="currentColor" aria-hidden="true">' + (TRUCK_PARTS[category] || '<path d="M8 6h35v19H8z"/>') +
         '<path fill-rule="evenodd" d="M45 10h10l6 8v7H45zM48 13v5h9l-3.700-5z"/>' +
-        '<g style="stroke: var(--surface)" stroke-width="1.500"><circle cx="15" cy="27" r="5"/><circle cx="27" cy="27" r="5"/><circle cx="52" cy="27" r="5"/></g></svg>';
+        '<g style="stroke: var(--surface)" stroke-width="1.500">' + wheels.map((x) => `<circle cx="${x}" cy="27" r="5"/>`).join('') + '</g></svg>';
     }
 
     // A vehicle's own image comes first, then the icon package in use, then the default drawing.
@@ -855,15 +859,17 @@
     const VEHICLE_CATEGORIES = [
       { category: 'rear_loader', name: 'Rear loaders' },
       { category: 'front_loader', name: 'Front loaders' },
-      { category: 'side_loader', name: 'Side loaders' }
+      { category: 'side_loader', name: 'Side loaders' },
+      { category: 'container_delivery', name: 'Container delivery' }
     ];
 
     function vehicleType(type) {
       return vehicleTypes.find((item) => item.type === type);
     }
 
+    // Trucks that only move dumpsters don't hold garbage.
     function truckSpecs(item) {
-      return `Holds ${item.tons} tons, ${item.yards} cubic yards`;
+      return item.tons && `Holds ${item.tons} tons, ${item.yards} cubic yards`;
     }
 
     const vehicles = new Map(); // building id -> Map of vehicle id -> vehicle
@@ -1091,7 +1097,7 @@
       document.getElementById('vehicle-name').textContent = vehicleLabel(vehicle);
       document.getElementById('vehicle-type').textContent = vehicleName(vehicle.type);
       const kind = vehicleType(vehicle.type);
-      document.getElementById('vehicle-about').textContent = kind ? `${truckSpecs(kind)}. ${kind.description}` : '';
+      document.getElementById('vehicle-about').textContent = kind ? [truckSpecs(kind), kind.description].filter(Boolean).join('. ') : '';
       // Trucks that only ever have a driver don't need a crew size.
       const maxCrew = kind ? kind.max_crew : 1;
       document.getElementById('vehicle-crew-pick').hidden = maxCrew < 2;
@@ -1720,7 +1726,7 @@
         return span;
       };
       const short = account && account.money < item.price;
-      row.querySelector('div').append(item.name, line(formatMoney(item.price) + (short ? ' (not enough money)' : ''), 'price'), line(truckSpecs(item)), line(item.description));
+      row.querySelector('div').append(item.name, line(formatMoney(item.price) + (short ? ' (not enough money)' : ''), 'price'), ...[truckSpecs(item), item.description].filter(Boolean).map((text) => line(text)));
       const buy = row.querySelector('button');
       buy.setAttribute('aria-label', 'Buy ' + item.name);
       buy.disabled = shopping || free < 1 || !account || short;
@@ -2265,14 +2271,15 @@
     // ---- Truck pictures ----
 
     // Pointing at, tabbing to or tapping one of these buttons shows the truck. Moving away hides it.
-    // Real photos of a Waste Management truck like each type, not always the exact one. Their licenses require these credits, so keep them with the photos.
+    // Real photos of a truck like each type, not always the exact one. Their licenses require these credits, so keep them with the photos.
     const TRUCK_PHOTOS = {
       rl_type_1: { by: 'Gabriel Langton', license: 'Public domain', page: 'https://www.flickr.com/photos/gabriel_langton/52048915634/' },
       rl_type_2: { by: 'Arvell Dorsey Jr.', license: 'CC BY 2.0', page: 'https://www.flickr.com/photos/chicagofd1996/8401678431/' },
       fl_type_1: { by: 'Coolcaesar', license: 'CC BY-SA 3.0', page: 'https://commons.wikimedia.org/wiki/File:US_Garbage_Truck.jpg' },
       fl_type_2: { by: 'Infrogmation', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:N_Broad,_New_Orleans,_30_June_2026_-_24.jpg' },
       sl_type_1: { by: 'Jeangagnon', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Waste_Management_Truck_Ottawa.jpg' },
-      sl_type_2: { by: 'Michel Curi', license: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Autocar_Xpeditor_(16932142661).jpg' }
+      sl_type_2: { by: 'Michel Curi', license: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Autocar_Xpeditor_(16932142661).jpg' },
+      container_delivery: { by: 'Ildar Sagdejev', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:2008-11-11_Unloading_dumspter_from_a_truck.jpg' }
     };
 
     const truckPopup = document.getElementById('truck-popup');
