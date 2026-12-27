@@ -17,18 +17,22 @@
     button:disabled { opacity: .6; cursor: default; }
     input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #8fd0ab; outline-offset: 1px; }
     #search button, #login-switch, #settings-close, #logout, #market-close, .card .plain, #open-references { background: #fff; color: var(--green); }
-    #search button:hover, #login-switch:hover, #settings-close:hover, #logout:hover, #market-close:hover, .card .plain:hover, #open-references:hover, .map-toggle:hover { background: var(--green-light); color: var(--green-dark); }
+    #search button:hover, #login-switch:hover, #settings-close:hover, #logout:hover, #market-close:hover, .card .plain:hover, #open-references:hover, #layers[aria-expanded="false"]:hover, .layers-menu button:hover { background: var(--green-light); color: var(--green-dark); }
     #map .leaflet-bar a { color: var(--green); }
     #map .leaflet-bar a:hover { background: var(--green-light); }
     #message { margin: 0; padding: 10px; color: #b00020; }
     #message:empty { display: none; }
     #map { flex: 1; width: 100%; }
     #map.dark, #map.satellite { background: #1b1f1d; }
-    #map.dark:not(.satellite) .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.95) contrast(.9); }
-    .satellite #dark { display: none; }
-    .map-toggle { display: block; width: 44px; height: 44px; padding: 8px; background: #fff; color: var(--green); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
-    .map-toggle[aria-pressed="true"], .map-toggle[aria-pressed="true"]:hover { background: var(--green); color: #fff; }
-    .map-toggle svg { display: block; width: 100%; height: 100%; }
+    #map.dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.95) contrast(.9); }
+    .layers { position: relative; }
+    #layers { display: block; width: 44px; height: 44px; margin-left: auto; padding: 8px; background: #fff; color: var(--green); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+    #layers[aria-expanded="true"] { background: var(--green); color: #fff; }
+    #layers svg { display: block; width: 100%; height: 100%; }
+    .layers-menu { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 6px; border: 2px solid var(--green); border-radius: 10px; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+    .layers-menu button { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 8px; border: 0; background: none; color: var(--green); font-size: 15px; }
+    .layers-menu button[aria-pressed="true"], .layers-menu button[aria-pressed="true"]:hover { background: var(--green); color: #fff; }
+    .layers-menu svg { flex: none; width: 22px; height: 22px; }
     #map.placing { cursor: crosshair; }
     #buildings { position: fixed; left: 16px; bottom: 24px; z-index: 1000; display: flex; flex-direction: column; width: 400px; max-width: calc(100vw - 32px); border: 2px solid var(--green); border-radius: 12px; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); overflow: hidden; }
     #buildings button { padding: 6px 12px; font-size: 14px; }
@@ -389,41 +393,70 @@
 
     // ---- Map look ----
 
-    // Adds an on/off button to the top right of the map. The choice is remembered in this browser.
-    function addMapToggle(id, title, path, apply) {
-      const control = L.control({ position: 'topright' });
-      control.onAdd = () => {
-        const button = L.DomUtil.create('button', 'map-toggle');
-        button.id = id;
-        button.type = 'button';
-        button.title = title;
-        button.setAttribute('aria-label', title);
-        button.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="${path}"/></svg>`;
-        const key = 'map-site.' + id;
-        let on = false;
-        try { on = localStorage.getItem(key) === 'yes'; } catch (error) { console.error(error); }
-        const update = () => {
-          map.getContainer().classList.toggle(id, on);
-          button.setAttribute('aria-pressed', String(on));
-          if (apply) apply(on);
-        };
-        update();
-        L.DomEvent.disableClickPropagation(button);
-        button.addEventListener('click', () => {
-          on = !on;
-          update();
-          try { localStorage.setItem(key, on ? 'yes' : 'no'); } catch (error) { console.error(error); }
-        });
-        return button;
-      };
-      control.addTo(map);
-    }
+    const MAP_LAYERS = [
+      { id: 'street', name: 'Default', path: 'M9 3l6 2.200 6-2.200v15.800L15 21l-6-2.200L3 21V5.200L9 3zm.8 2.300v12l4.400 1.600v-12L9.800 5.300z' },
+      { id: 'dark', name: 'Dark', path: 'M20.500 14.200A8.500 8.500 0 0 1 9.800 3.500a8.500 8.500 0 1 0 10.700 10.700z' },
+      { id: 'satellite', name: 'Satellite', path: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM9.500 4.400c.3 1.500 2 1.700 2.400 3 .5 1.700-1.700 1.900-2.300 3.300-.5 1.200.8 1.900 2.200 2.300 1.700.5 1.900 2 .9 3.400-.7 1-.6 2-1.400 3.500A8 8 0 0 1 4.600 9c1.700.4 1.700-1.400 2.600-2.200.8-.8 1.900-1 2.300-2.400zM15 5c1 .6 1.300 1.700 2.300 2 .8.300 1.300.2 1.800.8a8 8 0 0 1 .4 7.200c-1.400-.1-2.700-.7-2.900-2.200-.2-1.400-1.700-1.700-1.900-3.300C14.500 7.700 15.600 6.800 15 5z' }
+    ];
 
-    addMapToggle('satellite', 'Satellite map', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM9.500 4.400c.3 1.500 2 1.700 2.400 3 .5 1.700-1.700 1.900-2.300 3.300-.5 1.200.8 1.900 2.200 2.300 1.700.5 1.900 2 .9 3.400-.7 1-.6 2-1.400 3.500A8 8 0 0 1 4.600 9c1.700.4 1.700-1.400 2.600-2.200.8-.8 1.900-1 2.300-2.400zM15 5c1 .6 1.300 1.700 2.300 2 .8.300 1.300.2 1.800.8a8 8 0 0 1 .4 7.200c-1.400-.1-2.700-.7-2.900-2.200-.2-1.400-1.700-1.700-1.900-3.300C14.500 7.700 15.600 6.800 15 5z', (on) => {
-      (on ? streetLayer : satelliteLayer).remove();
-      (on ? satelliteLayer : streetLayer).addTo(map);
-    });
-    addMapToggle('dark', 'Dark map', 'M20.500 14.200A8.500 8.500 0 0 1 9.800 3.500a8.500 8.500 0 1 0 10.700 10.700z');
+    // One button at the top right of the map opens the list of layers. The choice is remembered in this browser.
+    const layersControl = L.control({ position: 'topright' });
+    layersControl.onAdd = () => {
+      const icon = (path) => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="${path}"/></svg>`;
+      const box = L.DomUtil.create('div', 'layers');
+      const button = L.DomUtil.create('button', '', box);
+      const menu = L.DomUtil.create('div', 'layers-menu', box);
+      button.id = 'layers';
+      button.type = 'button';
+      button.title = 'Map layers';
+      button.setAttribute('aria-label', 'Map layers');
+      button.setAttribute('aria-controls', menu.id = 'layers-menu');
+      button.innerHTML = icon('M12 2l10 5.500-10 5.500L2 7.500 12 2zM4.200 10.700L12 15l7.800-4.300L22 12l-10 5.500L2 12l2.200-1.300zm0 4.500l7.800 4.300 7.800-4.300 2.200 1.300L12 22 2 16.500l2.200-1.300z');
+
+      const open = (on) => {
+        menu.hidden = !on;
+        button.setAttribute('aria-expanded', String(on));
+      };
+      const choices = MAP_LAYERS.map(({ id, name, path }) => {
+        const choice = L.DomUtil.create('button', '', menu);
+        choice.type = 'button';
+        choice.dataset.layer = id;
+        choice.innerHTML = icon(path);
+        choice.append(name);
+        choice.addEventListener('click', () => {
+          show(id);
+          try { localStorage.setItem('map-site.layer', id); } catch (error) { console.error(error); }
+        });
+        return choice;
+      });
+
+      function show(id) {
+        map.getContainer().classList.toggle('dark', id === 'dark');
+        map.getContainer().classList.toggle('satellite', id === 'satellite');
+        (id === 'satellite' ? streetLayer : satelliteLayer).remove();
+        (id === 'satellite' ? satelliteLayer : streetLayer).addTo(map);
+        for (const choice of choices) choice.setAttribute('aria-pressed', String(choice.dataset.layer === id));
+      }
+
+      let saved = null;
+      try {
+        // Before this menu, dark and satellite were saved as two separate buttons.
+        saved = localStorage.getItem('map-site.layer') || ['satellite', 'dark'].find((id) => localStorage.getItem('map-site.' + id) === 'yes');
+      } catch (error) { console.error(error); }
+      show(MAP_LAYERS.some(({ id }) => id === saved) ? saved : 'street');
+      open(false);
+
+      L.DomEvent.disableClickPropagation(box);
+      button.addEventListener('click', () => open(menu.hidden));
+      document.addEventListener('pointerdown', (event) => { if (!box.contains(event.target)) open(false); });
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || menu.hidden) return;
+        open(false);
+        button.focus();
+      });
+      return box;
+    };
+    layersControl.addTo(map);
 
     function showMessage(text) {
       message.textContent = text;
@@ -1957,14 +1990,14 @@
     // ---- Truck pictures ----
 
     // Pointing at, tabbing to or tapping one of these buttons shows the truck. Moving away hides it.
-    // Real photos from Wikimedia Commons of a truck like each type, not always the exact one. Their licenses require these credits, so keep them with the photos.
+    // Real photos of a Waste Management truck like each type, not always the exact one. Their licenses require these credits, so keep them with the photos.
     const TRUCK_PHOTOS = {
-      rl_type_1: { by: 'Famartin', license: 'CC BY-SA 4.0', file: '2023-07-20_13_50_10_Garbage_truck_along_Mountain_View_Road_in_the_Mountainview_section_of_Ewing_Township,_Mercer_County,_New_Jersey.jpg' },
-      rl_type_2: { by: 'CmdrDan', license: 'CC BY-SA 4.0', file: 'Bethesda,_Maryland_Urban_Partnership_solid_waste_truck.jpg' },
-      fl_type_1: { by: 'Dwight Burdette', license: 'CC BY-SA 4.0', file: 'Mcneilus_Front_Loader_Refuse_Collection_Truck.jpg' },
-      fl_type_2: { by: 'Trimetwes fan1003', license: 'CC BY-SA 4.0', file: 'Garbarino_Peterbilt_520.png' },
-      sl_type_1: { by: 'Bdonjc', license: 'CC BY-SA 4.0', file: 'LA-City-Sanitation-trash-truck-1.jpg' },
-      sl_type_2: { by: 'carol', license: 'CC BY-SA 3.0', file: 'Mountain_View_Waste_Collection_1.jpg' }
+      rl_type_1: { by: 'Gabriel Langton', license: 'Public domain', page: 'https://www.flickr.com/photos/gabriel_langton/52048915634/' },
+      rl_type_2: { by: 'Arvell Dorsey Jr.', license: 'CC BY 2.0', page: 'https://www.flickr.com/photos/chicagofd1996/8401678431/' },
+      fl_type_1: { by: 'Coolcaesar', license: 'CC BY-SA 3.0', page: 'https://commons.wikimedia.org/wiki/File:US_Garbage_Truck.jpg' },
+      fl_type_2: { by: 'Infrogmation', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:N_Broad,_New_Orleans,_30_June_2026_-_24.jpg' },
+      sl_type_1: { by: 'Jeangagnon', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Waste_Management_Truck_Ottawa.jpg' },
+      sl_type_2: { by: 'Michel Curi', license: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Autocar_Xpeditor_(16932142661).jpg' }
     };
 
     const truckPopup = document.getElementById('truck-popup');
@@ -2039,9 +2072,10 @@
           a.textContent = text;
           return a;
         };
-        const [, kind, version] = photo.license.match(/^CC (\S+) (\S+)$/);
-        row.append(`${item.name}: `, link(photo.by, 'https://commons.wikimedia.org/wiki/File:' + photo.file), ', ',
-          link(photo.license, `https://creativecommons.org/licenses/${kind.toLowerCase()}/${version}/`), ', resized or cropped');
+        const [, kind, version] = photo.license.match(/^CC (\S+) (\S+)$/) || [];
+        const terms = kind ? `https://creativecommons.org/licenses/${kind.toLowerCase()}/${version}/` : 'https://creativecommons.org/publicdomain/mark/1.0/';
+        row.append(`${item.name}: `, link(photo.by, photo.page), ', ',
+          link(photo.license, terms), ', resized or cropped');
         return row;
       }));
       settingsBox.hidden = true;
