@@ -274,6 +274,11 @@
     .truck-icon.own { padding: 0; border: 0; background: none; box-shadow: none; }
     .truck-icon.own .truck-image { flex: none; width: 60px; height: 36px; }
     .truck-icon.west svg, .truck-icon.west .truck-image { transform: scaleX(-1); }
+    #shop #shop-many { max-width: none; padding: 0; gap: 8px; }
+    #shop-many label { font-size: 14px; font-weight: 600; }
+    #shop-many div { display: flex; gap: 8px; }
+    #shop-many div button { flex: none; padding: 8px 16px; }
+    #shop-amount { text-align: center; font-weight: 700; }
     #customer p, #order p, #shop p { margin: 0; font-size: 14px; }
     #customer h1 { font-size: 20px; overflow-wrap: anywhere; }
     #customer ul { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
@@ -513,6 +518,16 @@
       <h1 id="shop-title">Buy a dumpster</h1>
       <p id="shop-room"></p>
       <ul id="shop-list"></ul>
+      <form id="shop-many" novalidate hidden>
+        <label for="shop-amount">How many?</label>
+        <div>
+          <button id="shop-less" type="button" class="plain" aria-label="One less">−</button>
+          <input id="shop-amount" type="number" inputmode="numeric" min="1" step="1" value="1">
+          <button id="shop-more" type="button" class="plain" aria-label="One more">+</button>
+          <button id="shop-most" type="button" class="plain">Max</button>
+        </div>
+        <button id="shop-buy" type="submit">Buy</button>
+      </form>
       <p id="shop-message" class="form-message" role="alert"></p>
       <button id="shop-close" type="button" class="plain">Close</button>
     </div>
@@ -3387,6 +3402,7 @@
     function openShop(yardId, cans) {
       shopYard = yardId;
       shopCans = Boolean(cans);
+      shopAmount.value = 1;
       document.getElementById('shop-title').textContent = cans ? 'Buy trash cans' : 'Buy a dumpster';
       shopMessage.textContent = '';
       shopBox.hidden = false;
@@ -3412,6 +3428,7 @@
       document.getElementById('shop-list').replaceChildren(...dumpsterSizes.filter((size) => !size.yards === shopCans).map((size) => {
         const row = document.createElement('li');
         row.innerHTML = (shopCans ? CAN_SVG : DUMPSTER_SVG) + '<div></div><button type="button">Buy</button>';
+        row.querySelector('button').hidden = shopCans; // Cans are bought by the amount instead.
         const short = account && account.money < size.price;
         const lines = [formatMoney(size.price) + (short ? ' (not enough money)' : ''), `Holds up to ${tons(size.max_lbs)} lbs` + (shopCans ? '' : ` (${size.max_lbs / 2000} tons)`), `Pays ${formatMoney(size.pay)} each time a full one is emptied`, size.customers].map((text, i) => {
           const line = document.createElement('span');
@@ -3426,21 +3443,67 @@
         buy.addEventListener('click', () => buyDumpster(size.yards));
         return row;
       }));
+      refreshAmount();
     }
 
-    async function buyDumpster(size) {
+    // ---- Buying many cans at once ----
+
+    const shopAmount = document.getElementById('shop-amount');
+
+    // As many as fit in the Yard and as the player can pay for.
+    function mostCans() {
+      const entry = shopYard && buildings.get(shopYard);
+      const { price } = dumpsterSize(0);
+      if (!entry || !account || !price) return 0;
+      return Math.max(0, Math.min(yardRoom(entry.building, true) - storedIn(shopYard, true).length, Math.floor(account.money / price)));
+    }
+
+    function refreshAmount() {
+      document.getElementById('shop-many').hidden = !shopCans;
+      if (!shopCans) return;
+      const most = mostCans();
+      const amount = Number(shopAmount.value);
+      const good = Number.isInteger(amount) && amount >= 1 && amount <= most;
+      const buy = document.getElementById('shop-buy');
+      shopAmount.max = most;
+      buy.textContent = shopBusy ? 'Buying...' : good ? `Buy ${amount} for ${formatMoney(amount * dumpsterSize(0).price)}` : most ? `Pick 1 to ${most}` : 'You can\'t buy any right now';
+      buy.disabled = shopBusy || !dumpstersReady || !good;
+      shopAmount.disabled = shopBusy;
+      document.getElementById('shop-less').disabled = shopBusy || amount <= 1;
+      document.getElementById('shop-more').disabled = shopBusy || amount >= most;
+      document.getElementById('shop-most').disabled = shopBusy || !most;
+    }
+
+    function setAmount(amount) {
+      shopAmount.value = Math.max(1, Math.min(amount, mostCans() || 1));
+      refreshAmount();
+    }
+    shopAmount.addEventListener('input', refreshAmount);
+    shopAmount.addEventListener('focus', () => shopAmount.select());
+    document.getElementById('shop-less').addEventListener('click', () => setAmount(Math.floor(Number(shopAmount.value)) - 1));
+    document.getElementById('shop-more').addEventListener('click', () => setAmount(Math.floor(Number(shopAmount.value)) + 1));
+    document.getElementById('shop-most').addEventListener('click', () => setAmount(mostCans()));
+    document.getElementById('shop-many').addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!document.getElementById('shop-buy').disabled) buyDumpster(0, Number(shopAmount.value));
+    });
+
+    async function buyDumpster(size, amount = 1) {
       const player = playerId;
       const yard = shopYard;
-      if (!dumpsterPurchase || dumpsterPurchase.size !== size || dumpsterPurchase.yard !== yard) dumpsterPurchase = { id: crypto.randomUUID(), size, yard };
+      if (!dumpsterPurchase || dumpsterPurchase.size !== size || dumpsterPurchase.yard !== yard || dumpsterPurchase.ids.length !== amount) {
+        dumpsterPurchase = { ids: Array.from({ length: amount }, () => crypto.randomUUID()), size, yard };
+      }
       shopBusy = true;
       shopMessage.textContent = '';
       refreshShop();
-      const { data, error } = await db.rpc('buy_dumpster', { new_id: dumpsterPurchase.id, to_yard: yard, yards: size });
+      const { ids } = dumpsterPurchase;
+      const { data, error } = size ? await db.rpc('buy_dumpster', { new_id: ids[0], to_yard: yard, yards: size }) : await db.rpc('buy_cans', { new_ids: ids, to_yard: yard });
       shopBusy = false;
       if (player !== playerId) return;
       if (error) {
         console.error(error);
-        const reasons = { 'Not enough money': 'You don\'t have enough money.', 'No room in yard': 'This Yard has no room for another one.' };
+        const reasons = { 'Not enough money': 'You don\'t have enough money.', 'No room in yard': 'There isn\'t enough room in this Yard.' };
         shopMessage.textContent = reasons[error.message] || 'Could not buy it. Try again.';
         refreshShop();
         return;
