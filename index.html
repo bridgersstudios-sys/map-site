@@ -16,8 +16,8 @@
     button:hover { background: var(--green-dark); border-color: var(--green-dark); }
     button:disabled { opacity: .6; cursor: default; }
     input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #8fd0ab; outline-offset: 1px; }
-    #search button, #login-switch, #settings-cancel, #logout, #market-close, #vehicle .plain { background: #fff; color: var(--green); }
-    #search button:hover, #login-switch:hover, #settings-cancel:hover, #logout:hover, #market-close:hover, #vehicle .plain:hover, .map-toggle:hover { background: var(--green-light); color: var(--green-dark); }
+    #search button, #login-switch, #settings-cancel, #logout, #market-close, .card .plain { background: #fff; color: var(--green); }
+    #search button:hover, #login-switch:hover, #settings-cancel:hover, #logout:hover, #market-close:hover, .card .plain:hover, .map-toggle:hover { background: var(--green-light); color: var(--green-dark); }
     #map .leaflet-bar a { color: var(--green); }
     #map .leaflet-bar a:hover { background: var(--green-light); }
     #message { margin: 0; padding: 10px; color: #b00020; }
@@ -50,6 +50,8 @@
     #owned .go span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #owned ul { margin: 4px 0 0; padding: 0 0 0 4px; list-style: none; }
     #owned ul li { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 14px; }
+    .truck-image { display: block; object-fit: contain; }
+    #owned .truck-image { flex: none; width: 34px; height: 22px; }
     #owned ul svg { flex: none; width: 34px; color: var(--green); }
     #owned .vehicle { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 2px 4px; border: 0; background: none; color: inherit; font-weight: 400; text-align: left; }
     #owned .vehicle:hover { background: var(--green-light); color: var(--green-dark); }
@@ -73,6 +75,7 @@
       #search { flex-wrap: wrap; }
       #address { flex: 1 1 60%; }
       #money { margin-left: 0; margin-right: auto; }
+      #search #open-icons { padding: 8px 12px; font-size: 14px; }
     }
     .overlay { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 45, 24, .65); }
     .overlay form, .overlay .card { flex-direction: column; gap: 12px; width: 100%; max-width: 340px; padding: 24px; border-radius: 12px; background: #fff; }
@@ -81,6 +84,7 @@
     #vehicle .title > div { flex: 1; min-width: 0; }
     #vehicle h1 { overflow-wrap: anywhere; }
     #vehicle p { margin: 0; font-size: 14px; }
+    #vehicle-picture .truck-image { width: 84px; height: 60px; }
     #vehicle-picture svg { display: block; width: 84px; color: var(--green); }
     #vehicle .small { padding: 6px 12px; font-size: 14px; }
     #vehicle form { flex-direction: row; flex-wrap: wrap; gap: 8px; max-width: none; padding: 0; }
@@ -90,6 +94,17 @@
     #vehicle-confirm { display: flex; flex-direction: column; gap: 10px; }
     #vehicle .choice { display: flex; gap: 8px; }
     #vehicle .choice button { flex: 1; }
+    #icons .card { max-width: 460px; }
+    #icons-home, #icons-edit { display: flex; flex-direction: column; gap: 12px; }
+    #icons p { margin: 0; font-size: 14px; }
+    #icons ul { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+    #icons li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 2px solid #cfe3d7; border-radius: 10px; }
+    #icons li.in-use { border-color: var(--green); background: var(--green-light); }
+    #icons li > span { flex: 1; min-width: 90px; font-weight: 600; overflow-wrap: anywhere; }
+    #icons li svg, #icons li .truck-image { flex: none; width: 64px; height: 40px; color: var(--green); }
+    #icons .small { padding: 6px 12px; font-size: 14px; }
+    #icons form { flex-direction: row; gap: 8px; max-width: none; padding: 0; }
+    #icons form input { flex: 1; }
     #market .card { max-width: 420px; }
     #market p { margin: 0; font-size: 14px; }
     #market ul { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
@@ -119,6 +134,7 @@
     .building-panel .slots button { width: 100%; height: 100%; padding: 6px 2px; border: 0; background: none; color: inherit; font-size: 12px; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; }
     .building-panel .slots button:hover { background: #cfe8da; }
     .building-panel .slots li.filled { padding: 0; border-style: solid; border-color: var(--green); background: var(--green-light); color: var(--green-dark); font-weight: 600; line-height: 1.15; }
+    .building-panel .slots .truck-image { width: 44px; height: 26px; margin: 0 auto 3px; }
     .building-panel .slots svg { display: block; width: 44px; margin: 0 auto 3px; }
     .fill-bar { height: 16px; margin-top: 6px; overflow: hidden; border: 2px solid var(--green); border-radius: 999px; background: #fff; }
     .fill-bar > div { height: 100%; background: var(--green); transition: width .4s; }
@@ -145,6 +161,7 @@
     <input id="address" type="text" placeholder="Enter an address" aria-label="Address" required>
     <button id="go" type="submit">Search</button>
     <span id="money" hidden></span>
+    <button id="open-icons" type="button" hidden>Icon packages</button>
     <button id="open-settings" type="button" aria-label="Settings" title="Settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
   </form>
   <p id="message" role="status"></p>
@@ -183,12 +200,40 @@
     </div>
   </div>
 
+  <input id="png-picker" type="file" accept="image/png,.png" hidden>
+  <div id="icons" class="overlay" role="dialog" aria-modal="true" aria-labelledby="icons-title" hidden>
+    <div class="card">
+      <h1 id="icons-title">Icon packages</h1>
+      <div id="icons-home">
+        <p>Use a package to change how all your trucks look. A truck with its own image keeps it.</p>
+        <ul id="pack-list"></ul>
+        <button id="pack-new" type="button">New package</button>
+      </div>
+      <div id="icons-edit" hidden>
+        <form id="pack-form">
+          <input id="pack-name" type="text" maxlength="60" aria-label="Package name" required>
+          <button type="submit" class="small">Save name</button>
+        </form>
+        <p>Add a PNG for each truck. Side views with a see-through background look best.</p>
+        <ul id="pack-images"></ul>
+        <button id="pack-delete" type="button" class="plain"></button>
+        <button id="pack-back" type="button" class="plain">Back to packages</button>
+      </div>
+      <p id="icons-message" class="form-message" role="alert"></p>
+      <button id="icons-close" type="button" class="plain">Close</button>
+    </div>
+  </div>
+
   <div id="vehicle" class="overlay" role="dialog" aria-modal="true" aria-labelledby="vehicle-name" hidden>
     <div class="card">
       <div class="title">
         <span id="vehicle-picture"></span>
         <div><h1 id="vehicle-name"></h1><p id="vehicle-type"></p></div>
         <button id="vehicle-edit" type="button" class="small plain">Rename</button>
+      </div>
+      <div class="choice">
+        <button id="vehicle-image" type="button" class="small plain">Change image</button>
+        <button id="vehicle-image-reset" type="button" class="small plain">Remove image</button>
       </div>
       <form id="vehicle-rename" hidden>
         <input id="vehicle-new-name" type="text" maxlength="60" aria-label="New vehicle name" required>
@@ -556,19 +601,21 @@
     }
 
     function setAccount(changes) {
+      const packBefore = account && account.icon_pack_id;
       account = changes && { ...account, ...changes };
       moneyText.hidden = !account;
       const total = account ? formatMoney(account.money) : '';
       refreshVehicle();
       moneyText.textContent = !account || total.startsWith(account.currency) ? total : total + ' ' + account.currency;
       buildings.forEach((entry) => entry.refreshPrice());
+      if (account && account.icon_pack_id !== packBefore) refreshPictures();
       refreshMarket();
       map.invalidateSize(); // The top bar can change height on phones.
     }
 
     async function loadAccount() {
       const player = playerId;
-      const { data, error } = await db.from('players').select('money, currency').eq('id', player).single();
+      const { data, error } = await db.from('players').select('money, currency, icon_pack_id').eq('id', player).single();
       if (player !== playerId) return;
       if (error) {
         console.error(error);
@@ -604,6 +651,17 @@
       return '<svg viewBox="0 0 64 34" fill="currentColor" aria-hidden="true">' + (TRUCK_PARTS[type] || '<path d="M8 6h35v19H8z"/>') +
         '<path fill-rule="evenodd" d="M45 10h10l6 8v7H45zM48 13v5h9l-3.700-5z"/>' +
         '<g stroke="#fff" stroke-width="1.500"><circle cx="15" cy="27" r="5"/><circle cx="27" cy="27" r="5"/><circle cx="52" cy="27" r="5"/></g></svg>';
+    }
+
+    // A vehicle's own image comes first, then the icon package in use, then the default drawing.
+    function vehiclePicture(vehicle) {
+      const pack = account && packs.get(account.icon_pack_id);
+      return imagePicture(vehicle.icon_path || (pack && pack.images[vehicle.type])) || truckPicture(vehicle.type);
+    }
+
+    function imagePicture(path) {
+      if (!path || !/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.png$/.test(path)) return '';
+      return `<img class="truck-image" src="${db.storage.from('icons').getPublicUrl(path).data.publicUrl}" alt="">`;
     }
 
     let vehicleTypes = [];
@@ -660,6 +718,7 @@
     const vehicleSell = document.getElementById('vehicle-sell');
     const vehicleConfirm = document.getElementById('vehicle-confirm');
     const vehicleYes = document.getElementById('vehicle-yes');
+    const vehicleImageReset = document.getElementById('vehicle-image-reset');
     let openVehicle = null; // The id of the vehicle being shown.
 
     // Only for showing. The database works out the real amount in sell_vehicle, so change both together.
@@ -693,10 +752,11 @@
       if (!vehicle) return;
       const home = buildings.get(vehicle.building_id);
       const price = sellPrice(vehicle);
-      document.getElementById('vehicle-picture').innerHTML = truckPicture(vehicle.type);
+      document.getElementById('vehicle-picture').innerHTML = vehiclePicture(vehicle);
       document.getElementById('vehicle-name').textContent = vehicleLabel(vehicle);
       document.getElementById('vehicle-type').textContent = vehicleName(vehicle.type);
       document.getElementById('vehicle-home').textContent = home ? home.building.name : '';
+      vehicleImageReset.hidden = !vehicle.icon_path;
       vehicleSell.textContent = 'Sell for ' + formatMoney(price);
       document.getElementById('vehicle-question').textContent = price
         ? `Sell ${vehicleLabel(vehicle)} for ${formatMoney(price)}? You can't undo this.`
@@ -718,6 +778,30 @@
     document.getElementById('vehicle-cancel').addEventListener('click', () => vehicleMode('view'));
     vehicleSell.addEventListener('click', () => vehicleMode('sell'));
     document.getElementById('vehicle-no').addEventListener('click', () => vehicleMode('view'));
+
+    async function setVehicleImage(id, path) {
+      const before = findVehicle(id);
+      const { data, error } = await db.from('vehicles').update({ icon_path: path }).eq('id', id).select('icon_path');
+      if (error || !data.length) throw error || new Error('Vehicle not found');
+      if (before.icon_path) removeImages([before.icon_path]);
+      const vehicle = findVehicle(id);
+      if (vehicle) showVehicle({ ...vehicle, icon_path: path });
+    }
+
+    document.getElementById('vehicle-image').addEventListener('click', () => {
+      const id = openVehicle;
+      vehicleMessage.textContent = '';
+      pickImage(vehicleMessage, (path) => setVehicleImage(id, path));
+    });
+    vehicleImageReset.addEventListener('click', async () => {
+      vehicleMessage.textContent = '';
+      try {
+        await setVehicleImage(openVehicle, null);
+      } catch (error) {
+        console.error(error);
+        vehicleMessage.textContent = 'Could not remove the image. Try again.';
+      }
+    });
 
     vehicleRename.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -752,8 +836,251 @@
         if (openVehicle === id) vehicleMessage.textContent = 'Could not sell the vehicle. Try again.';
         return;
       }
+      const sold = findVehicle(id);
+      if (sold && sold.icon_path) removeImages([sold.icon_path]);
       removeVehicle(id);
       setAccount({ money: data.money });
+    });
+
+    // ---- Pictures ----
+
+    const pngPicker = document.getElementById('png-picker');
+    let picked = null; // What to do with the next chosen file.
+
+    // Lets the player choose a PNG, shrinks and uploads it, then calls use(path).
+    // If use fails, the upload is removed again.
+    function pickImage(messageBox, use) {
+      picked = { messageBox, use };
+      pngPicker.value = '';
+      pngPicker.click();
+    }
+
+    pngPicker.addEventListener('change', async () => {
+      const file = pngPicker.files[0];
+      if (!file || !picked) return;
+      const { messageBox, use } = picked;
+      const player = playerId;
+      picked = null;
+      messageBox.textContent = 'Uploading...';
+      let image;
+      try {
+        image = await preparePng(file);
+      } catch (error) {
+        console.error(error);
+        messageBox.textContent = 'Pick a PNG image.';
+        return;
+      }
+      const path = `${player}/${crypto.randomUUID()}.png`;
+      try {
+        const { error } = await db.storage.from('icons').upload(path, image, { contentType: 'image/png', cacheControl: '31536000' });
+        if (error) throw error;
+        try {
+          await use(path);
+        } catch (error) {
+          removeImages([path]);
+          throw error;
+        }
+        messageBox.textContent = '';
+      } catch (error) {
+        console.error(error);
+        messageBox.textContent = 'Could not save the image. Try again.';
+      }
+    });
+
+    // Trucks are drawn small, so big pictures are shrunk to fit in 256 by 256.
+    async function preparePng(file) {
+      const start = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+      if (![137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => start[i] === byte)) throw new Error('Not a PNG');
+      const picture = await createImageBitmap(file);
+      const scale = Math.min(1, 256 / Math.max(picture.width, picture.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(picture.width * scale));
+      canvas.height = Math.max(1, Math.round(picture.height * scale));
+      const pen = canvas.getContext('2d');
+      pen.imageSmoothingQuality = 'high';
+      pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('Could not read the picture');
+      return blob;
+    }
+
+    // Tidies up stored pictures nobody uses anymore. A miss only wastes a little space.
+    async function removeImages(paths) {
+      if (!paths.length) return;
+      const { error } = await db.storage.from('icons').remove(paths);
+      if (error) console.error(error);
+    }
+
+    // ---- Icon packages ----
+
+    const packs = new Map(); // id -> { id, name, images: { vehicle type: path } }
+    const iconsBox = document.getElementById('icons');
+    const iconsButton = document.getElementById('open-icons');
+    const iconsMessage = document.getElementById('icons-message');
+    const packName = document.getElementById('pack-name');
+    const packDelete = document.getElementById('pack-delete');
+    let editing = null; // The id of the package being edited.
+    let deleteAsked = false;
+
+    function refreshPictures() {
+      buildings.forEach((entry) => entry.refresh());
+      refreshVehicle();
+      refreshPacks();
+    }
+
+    async function loadPacks() {
+      const player = playerId;
+      const { data, error } = await db.from('icon_packs').select('id, name, icon_pack_images (type, path)').order('created_at');
+      if (player !== playerId) return;
+      if (error) {
+        console.error(error);
+        showMessage('Could not load your icon packages. Refresh the page to try again.');
+        return;
+      }
+      packs.clear();
+      data.forEach(({ id, name, icon_pack_images }) => {
+        packs.set(id, { id, name, images: Object.fromEntries(icon_pack_images.map(({ type, path }) => [type, path])) });
+      });
+      refreshPictures();
+    }
+
+    function smallButton(text, plain, action) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = plain ? 'small plain' : 'small';
+      button.textContent = text;
+      button.addEventListener('click', action);
+      return button;
+    }
+
+    function refreshPacks() {
+      if (iconsBox.hidden) return;
+      const pack = packs.get(editing);
+      document.getElementById('icons-home').hidden = Boolean(pack);
+      document.getElementById('icons-edit').hidden = !pack;
+      if (pack) {
+        document.getElementById('icons-title').textContent = pack.name;
+        packDelete.textContent = deleteAsked ? 'Click again to delete this package for good' : 'Delete package';
+        document.getElementById('pack-images').replaceChildren(...vehicleTypes.map((item) => {
+          const row = document.createElement('li');
+          const name = document.createElement('span');
+          const path = pack.images[item.type];
+          row.innerHTML = imagePicture(path) || truckPicture(item.type);
+          name.textContent = item.name;
+          row.append(name, smallButton(path ? 'Change' : 'Add PNG', Boolean(path), () => {
+            iconsMessage.textContent = '';
+            pickImage(iconsMessage, (newPath) => setPackImage(pack, item.type, newPath));
+          }));
+          if (path) row.append(smallButton('Remove', true, () => tryPacks(() => setPackImage(pack, item.type, null))));
+          return row;
+        }));
+        return;
+      }
+      document.getElementById('icons-title').textContent = 'Icon packages';
+      const using = account && packs.has(account.icon_pack_id) ? account.icon_pack_id : null;
+      document.getElementById('pack-list').replaceChildren(...[{ id: null, name: 'Default icons' }, ...packs.values()].map(({ id, name }) => {
+        const row = document.createElement('li');
+        const title = document.createElement('span');
+        title.textContent = name + (id === using ? ' (in use)' : '');
+        row.classList.toggle('in-use', id === using);
+        row.append(title);
+        if (id !== using) row.append(smallButton('Use', false, () => tryPacks(() => usePack(id))));
+        if (id) row.append(smallButton('Edit', true, () => editPack(id)));
+        return row;
+      }));
+    }
+
+    async function tryPacks(action) {
+      iconsMessage.textContent = '';
+      try {
+        await action();
+      } catch (error) {
+        console.error(error);
+        iconsMessage.textContent = 'Something went wrong. Try again.';
+      }
+    }
+
+    async function usePack(id) {
+      const { data, error } = await db.from('players').update({ icon_pack_id: id }).eq('id', playerId).select('icon_pack_id');
+      if (error || !data.length) throw error || new Error('Player not found');
+      setAccount({ icon_pack_id: id });
+    }
+
+    async function setPackImage(pack, type, path) {
+      const old = pack.images[type];
+      const table = db.from('icon_pack_images');
+      const { error } = path
+        ? await table.upsert({ pack_id: pack.id, type, path }, { onConflict: 'pack_id,type' })
+        : await table.delete().eq('pack_id', pack.id).eq('type', type);
+      if (error) throw error;
+      if (path) pack.images[type] = path; else delete pack.images[type];
+      if (old) removeImages([old]);
+      refreshPictures();
+    }
+
+    function editPack(id) {
+      editing = id;
+      deleteAsked = false;
+      iconsMessage.textContent = '';
+      if (id) packName.value = packs.get(id).name;
+      refreshPacks();
+    }
+
+    function closeIcons() {
+      iconsBox.hidden = true;
+      editing = null;
+    }
+
+    iconsButton.addEventListener('click', () => {
+      iconsBox.hidden = false;
+      editPack(null);
+      document.getElementById('icons-close').focus();
+    });
+    document.getElementById('icons-close').addEventListener('click', closeIcons);
+    document.getElementById('pack-back').addEventListener('click', () => editPack(null));
+
+    const packNew = document.getElementById('pack-new');
+    packNew.addEventListener('click', async () => {
+      packNew.disabled = true;
+      await tryPacks(async () => {
+        const pack = { id: crypto.randomUUID(), name: 'My package ' + (packs.size + 1), images: {} };
+        const { error } = await db.from('icon_packs').insert({ id: pack.id, name: pack.name });
+        if (error) throw error;
+        packs.set(pack.id, pack);
+        editPack(pack.id);
+        packName.select();
+      });
+      packNew.disabled = false;
+    });
+
+    document.getElementById('pack-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const pack = packs.get(editing);
+      const name = packName.value.trim();
+      if (!name || !pack) return;
+      tryPacks(async () => {
+        const { data, error } = await db.from('icon_packs').update({ name }).eq('id', pack.id).select('name');
+        if (error || !data.length) throw error || new Error('Package not found');
+        pack.name = data[0].name;
+        refreshPacks();
+      });
+    });
+
+    packDelete.addEventListener('click', () => {
+      const pack = packs.get(editing);
+      if (!deleteAsked) {
+        deleteAsked = true;
+        refreshPacks();
+        return;
+      }
+      tryPacks(async () => {
+        const { error } = await db.from('icon_packs').delete().eq('id', pack.id);
+        if (error) throw error;
+        packs.delete(pack.id);
+        removeImages(Object.values(pack.images));
+        editPack(null);
+        if (account.icon_pack_id === pack.id) setAccount({ icon_pack_id: null });
+      });
     });
 
     const marketBox = document.getElementById('market');
@@ -932,7 +1259,7 @@
       item.querySelector('ul').append(...parked.map((vehicle) => {
         const row = document.createElement('li');
         // Vehicles have no status yet, so this is only a placeholder.
-        row.innerHTML = `<span class="status" title="No status yet">&ndash;</span><button type="button" class="vehicle">${truckPicture(vehicle.type)}<span></span></button>`;
+        row.innerHTML = `<span class="status" title="No status yet">&ndash;</span><button type="button" class="vehicle">${vehiclePicture(vehicle)}<span></span></button>`;
         const button = row.querySelector('button');
         button.title = vehicleName(vehicle.type);
         button.querySelector('span').textContent = vehicleLabel(vehicle);
@@ -1044,7 +1371,7 @@
             slot.className = 'filled';
             const button = document.createElement('button');
             button.type = 'button';
-            button.innerHTML = truckPicture(parked[i].type);
+            button.innerHTML = vehiclePicture(parked[i]);
             button.append(vehicleLabel(parked[i]));
             button.addEventListener('click', () => showVehicleDetails(parked[i].id));
             slot.append(button);
@@ -1225,6 +1552,7 @@
       if (event.key !== 'Escape') return;
       setPlacing(false);
       closeMarket();
+      closeIcons();
       closeVehicle();
     });
     map.on('click', (event) => {
@@ -1256,7 +1584,7 @@
 
     async function loadVehicles() {
       const before = [...vehicles.values()].flatMap((parked) => [...parked.keys()]);
-      const ids = await loadAll('vehicles', 'id, building_id, type, name, paid, created_at', showVehicle);
+      const ids = await loadAll('vehicles', 'id, building_id, type, name, paid, icon_path, created_at', showVehicle);
       // Clears out anything that was sold on another device while this one was disconnected.
       if (ids) before.filter((id) => !ids.has(id)).forEach(removeVehicle);
     }
@@ -1266,6 +1594,7 @@
       loadVehicleTypes();
       loadAll('buildings', 'id, type, name, lat, lng, slots, capacity, filled', showBuilding);
       loadVehicles();
+      loadPacks();
     }
 
     // ---- Settings ----
@@ -1326,6 +1655,7 @@
       loginBox.hidden = Boolean(id);
       buildingsPanel.hidden = !id;
       settingsButton.hidden = !id;
+      iconsButton.hidden = !id;
       if (id === playerId) return;
 
       playerId = id;
@@ -1335,7 +1665,9 @@
       buildings.forEach((entry) => entry.marker.remove());
       buildings.clear();
       vehicles.clear();
+      packs.clear();
       closeVehicle();
+      closeIcons();
       buildingSearch.value = '';
       shownType = null;
       closeMarket();
@@ -1365,8 +1697,10 @@
           if (playerId === id) removeVehicle(change.old.id);
         })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'players', filter: 'id=eq.' + id }, (change) => {
-          const { money, currency } = change.new;
-          if (playerId === id) setAccount({ money, currency });
+          const { money, currency, icon_pack_id } = change.new;
+          if (playerId !== id) return;
+          setAccount({ money, currency, icon_pack_id });
+          if (icon_pack_id && !packs.has(icon_pack_id)) loadPacks(); // Made on another device.
         })
         .subscribe((status) => {
           // Runs on connect and on every reconnect, so nothing is missed in between.
