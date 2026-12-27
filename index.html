@@ -139,7 +139,8 @@
     #extend-rows { display: flex; flex-direction: column; gap: 12px; }
     #extend-rows > div { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 2px solid var(--line); border-radius: 8px; }
     #extend h2 { margin: 0; font-size: 16px; }
-    .building-panel .storage { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; }
+    .building-panel .storage { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px 10px; }
+    .building-panel .buy { width: 30px; height: 30px; padding: 0; font-size: 20px; line-height: 1; }
     #staff p { margin: 0; font-size: 14px; }
     #staff ul { max-height: 45vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
     #staff li { padding: 8px 2px; border-top: 1px solid var(--line); font-weight: 600; overflow-wrap: anywhere; }
@@ -2485,7 +2486,7 @@
           <button type="button" class="small plain cancel">Cancel</button>
         </form>
         <div class="slot-area"><p class="count"></p><ul class="slots"></ul></div>
-        <div class="storage"><span></span><div></div><span></span><div></div></div>
+        <div class="storage"><span></span><div></div><button type="button" class="plain buy" aria-label="Buy dumpsters" title="Buy dumpsters">+</button><span></span><div></div><button type="button" class="plain buy" aria-label="Buy trash cans" title="Buy trash cans">+</button></div>
         <div class="garbage"><p class="amount"></p><div class="bar"></div></div>
         <p class="error" role="alert"></p>
         <button type="button" class="staff plain"></button>
@@ -2588,10 +2589,10 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         const parts = find('.storage').children;
         [EXTENSIONS.dumpster, EXTENSIONS.can].forEach((kind, i) => {
           const [stored, room] = [storedIn(building.id, kind.cans).length, yardRoom(building, kind.cans)];
-          parts[i * 2].textContent = `${kind.cans ? 'Trash cans' : 'Dumpsters'}: ${stored} of ${room}`;
+          parts[i * 3].textContent = `${kind.cans ? 'Trash cans' : 'Dumpsters'}: ${stored} of ${room}`;
           const bar = fillBar({ filled: Math.min(stored, room), capacity: room });
           bar.setAttribute('aria-label', kind.cans ? 'Trash cans stored' : 'Dumpsters stored');
-          parts[i * 2 + 1].replaceChildren(bar);
+          parts[i * 3 + 1].replaceChildren(bar);
         });
         const going = Object.values(EXTENSIONS).filter((kind) => extensionLeft(building, kind)).length;
         find('.extend').textContent = going ? `Expand storage (${going} being built)` : 'Expand storage';
@@ -2630,6 +2631,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       });
       find('.staff').addEventListener('click', () => openStaff(entry));
       find('.extend').addEventListener('click', () => openExtend(entry));
+      element.querySelectorAll('.buy').forEach((button, i) => button.addEventListener('click', () => openShop(entry.building.id, i === 1)));
       find('.market').addEventListener('click', () => openMarket(entry));
       find('.edit').addEventListener('click', () => {
         setError('');
