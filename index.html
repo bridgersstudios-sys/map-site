@@ -231,6 +231,10 @@
     .building-panel .small { padding: 6px 12px; font-size: 14px; }
     .building-panel .plain { background: var(--surface); color: var(--accent); }
     .building-panel .plain:hover { background: var(--soft); color: var(--accent-strong); }
+    .building-panel .selling { display: flex; flex-direction: column; gap: 10px; }
+    .building-panel .selling[hidden] { display: none; }
+    .building-panel .choice { display: flex; gap: 8px; }
+    .building-panel .choice button { flex: 1; }
     .building-panel .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: 150px; margin: 6px 0 0; padding: 0; overflow-y: auto; list-style: none; }
     .building-panel .slots li { padding: 12px 0; border: 2px dashed var(--dash); border-radius: 8px; color: var(--muted); font-size: 12px; text-align: center; }
     .building-panel .slots button { width: 100%; height: 100%; padding: 6px 0; border: 0; background: none; color: inherit; font-size: 11px; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; }
@@ -1492,9 +1496,18 @@
     const vehicleCrew = document.getElementById('vehicle-crew');
     let openVehicle = null; // The id of the vehicle being shown.
 
-    // Only for showing. The database works out the real amount in sell_vehicle, so change both together.
-    function sellPrice(vehicle) {
-      return Math.floor((vehicle.paid || 0) / 2);
+    // Only for showing. The database works out the real amount in private.refund, so change both together.
+    // Vehicles and buildings give their full price back in the first 24 hours, and two thirds after that.
+    function fullRefund({ created_at: since }) {
+      return serverNow() < Date.parse(since) + 24 * 3600000;
+    }
+
+    function sellPrice(thing) {
+      return Math.floor((thing.paid || 0) * (fullRefund(thing) ? 1 : 2 / 3) + 1e-6);
+    }
+
+    function refundNote(thing) {
+      return fullRefund(thing) ? `That's a full refund, until ${clock(Date.parse(thing.created_at) + 24 * 3600000)}.` : `You paid ${formatMoney(thing.paid || 0)}.`;
     }
 
     function vehicleMode(mode) {
@@ -1563,9 +1576,9 @@
       if (job) document.querySelectorAll('#vehicle-seats select').forEach((menu) => { menu.disabled = true; });
       vehicleCrew.title = job ? 'You can change the crew when the truck is back' : '';
       vehicleCrew.querySelectorAll('option').forEach((option) => { option.disabled = Boolean(job) && option.value !== vehicleCrew.value; });
-      vehicleSell.textContent = 'Sell for ' + formatMoney(price);
+      vehicleSell.textContent = job ? 'Has to be at its Yard to sell' : `Sell for ${formatMoney(price)}${price && fullRefund(vehicle) ? ' (full refund)' : ''}`;
       document.getElementById('vehicle-question').textContent = price
-        ? `Sell ${vehicleLabel(vehicle)} for ${formatMoney(price)}? You can't undo this.`
+        ? `Sell ${vehicleLabel(vehicle)} for ${formatMoney(price)}? ${refundNote(vehicle)} You can't undo this.`
         : `${vehicleLabel(vehicle)} was free, so you won't get any money for it. Sell it anyway? You can't undo this.`;
     }
 
@@ -2385,6 +2398,20 @@
       buildings.set(building.id, entry);
     }
 
+    function removeBuilding(id) {
+      const entry = buildings.get(id);
+      if (!entry) return;
+      vehiclesIn(id).forEach((vehicle) => removeVehicle(vehicle.id));
+      if (staffEntry === entry) closeStaff();
+      if (marketEntry === entry) closeMarket();
+      entry.marker.remove();
+      buildings.delete(id);
+      vehicles.delete(id);
+      employees.forEach((person) => { if (person.building_id === id) employees.delete(person.id); });
+      buildings.forEach((other) => other.refresh());
+      refreshOwned();
+    }
+
     // What you see after clicking a building.
     function makePanel(entry) {
       const element = document.createElement('div');
@@ -2402,7 +2429,12 @@
         <button type="button" class="staff plain"></button>
         <button type="button" class="market">Vehicle market</button>
         <button type="button" class="upgrade plain"></button>
-        <p class="short" hidden>You don't have enough money for this yet.</p>`;
+        <p class="short" hidden>You don't have enough money for this yet.</p>
+        <button type="button" class="sell plain"></button>
+        <div class="selling" hidden>
+          <p></p>
+          <div class="choice"><button type="button" class="sell-yes">Yes, sell it</button><button type="button" class="sell-no plain">Keep it</button></div>
+        </div>`;
       const find = (selector) => element.querySelector(selector);
       const title = find('.title');
       const renameForm = find('.rename');
@@ -2410,7 +2442,9 @@
       const saveButton = find('.rename [type="submit"]');
       const upgradeButton = find('.upgrade');
       const errorText = find('.error');
+      const sellButton = find('.sell');
       let buying = false;
+      let selling = false; // While the player is asked if they're sure.
 
       function resize() {
         const popup = entry.marker.getPopup();
@@ -2425,8 +2459,30 @@
         errorText.textContent = text;
         resize();
       }
+      function refreshSell() {
+        const { building } = entry;
+        const parked = vehiclesIn(building.id).length;
+        if (parked) selling = false;
+        const price = sellPrice(building);
+        sellButton.hidden = selling;
+        sellButton.disabled = parked > 0;
+        sellButton.textContent = parked ? 'Sell all vehicles first to sell this' : `Sell for ${formatMoney(price)}${fullRefund(building) ? ' (full refund)' : ''}`;
+        find('.selling').hidden = !selling;
+        const stored = dumpsters.filter((one) => one.yard_id === building.id);
+        const extra = stored.reduce((sum, one) => sum + Math.floor(one.paid / 2), 0);
+        const staff = employeesIn(building.id).length;
+        const ending = routes.filter((route) => (plans.get(route.plan_id) || {}).yard_id === building.id).length;
+        find('.selling p').textContent = [
+          `Sell ${building.name} for ${formatMoney(price)}? ${refundNote(building)}`,
+          stored.length ? `Its stored dumpsters and trash cans (${stored.length}) are sold too, for ${formatMoney(extra)}.` : '',
+          staff ? `Its ${staff === 1 ? 'employee leaves' : `${staff} employees leave`}.` : '',
+          ending ? `${ending === 1 ? 'The scheduled route' : `The ${ending} scheduled routes`} from here ${ending === 1 ? 'is' : 'are'} deleted.` : '',
+          'You can\'t undo this.'
+        ].filter(Boolean).join(' ');
+      }
       function refresh() {
         const { name, slots } = entry.building;
+        refreshSell();
         find('h2').textContent = name;
         find('.kind').textContent = buildingType(entry.building.type).name;
         refreshPrice();
@@ -2472,6 +2528,28 @@
         find('.short').hidden = !account || full || !short;
       }
 
+      sellButton.addEventListener('click', () => { selling = true; setError(''); refreshSell(); resize(); });
+      find('.sell-no').addEventListener('click', () => { selling = false; refreshSell(); resize(); });
+      find('.sell-yes').addEventListener('click', async (event) => {
+        const player = playerId;
+        const yes = event.currentTarget;
+        yes.disabled = true;
+        setError('');
+        const { data, error } = await db.rpc('sell_building', { old_id: entry.building.id });
+        yes.disabled = false;
+        if (player !== playerId) return;
+        if (error) {
+          console.error(error);
+          setError({
+            'Building has vehicles': 'Sell all of its vehicles first.',
+            'Truck is using it': 'A truck is using this building right now. Wait until it\'s home.',
+            'Route is using it': 'A scheduled route unloads here. Change that route\'s landfill or delete the route first.'
+          }[error.message] || 'Could not sell the building. Try again.');
+          return;
+        }
+        removeBuilding(entry.building.id);
+        useDumpsterState(data);
+      });
       find('.staff').addEventListener('click', () => openStaff(entry));
       find('.market').addEventListener('click', () => openMarket(entry));
       find('.edit').addEventListener('click', () => {
@@ -2508,6 +2586,7 @@
         buying = true;
         refreshPrice();
         setError('');
+        const paid = (entry.building.paid || 0) + UPGRADES[entry.building.type].price(entry.building);
         const { data, error } = await UPGRADES[entry.building.type].buy(entry.building);
         buying = false;
         if (player !== playerId) return;
@@ -2518,7 +2597,7 @@
           return;
         }
         const { money, ...changes } = data;
-        Object.assign(entry.building, changes);
+        Object.assign(entry.building, changes, { paid });
         entry.refresh();
         setAccount({ money });
       });
@@ -2531,6 +2610,8 @@
           resize();
         },
         reset() {
+          selling = false;
+          refreshSell();
           setError('');
           setRenaming(false);
         }
@@ -2615,8 +2696,9 @@
           popup.update();
           return;
         }
+        const paid = buildingPrice(buildingType(type));
         map.closePopup(popup);
-        showBuilding({ id, type, name, lat: spot.lat, lng: spot.lng, slots: type === 'yard' ? 1 : 0, capacity: type === 'landfill' ? TONS_PER_UPGRADE : 0, filled: 0 });
+        showBuilding({ id, paid, created_at: new Date(serverNow()).toISOString(), type, name, lat: spot.lat, lng: spot.lng, slots: type === 'yard' ? 1 : 0, capacity: type === 'landfill' ? TONS_PER_UPGRADE : 0, filled: 0 });
         if (truck) showVehicle({ id: truckId, building_id: id, type: truck, name: null, crew: 1, paid: 0, created_at: new Date().toISOString() });
         data.employees.forEach(showEmployee);
         setAccount({ money: data.money });
@@ -2684,10 +2766,16 @@
       if (ids) before.filter((id) => !ids.has(id)).forEach(removeVehicle);
     }
 
+    async function loadBuildings() {
+      const before = [...buildings.keys()];
+      const ids = await loadAll('buildings', 'id, type, name, lat, lng, slots, capacity, filled, paid, created_at', showBuilding);
+      if (ids) before.filter((id) => !ids.has(id)).forEach(removeBuilding);
+    }
+
     function loadGame() {
       loadAccount();
       loadVehicleTypes();
-      loadAll('buildings', 'id, type, name, lat, lng, slots, capacity, filled', showBuilding);
+      loadBuildings();
       loadVehicles();
       loadAll('employees', 'id, building_id, name, vehicle_id, seat, created_at', showEmployee);
       loadPacks();
@@ -6180,6 +6268,11 @@
           if (playerId === id && dumpsters.some((one) => one.id === change.old.id)) dumpstersChanged();
         })
         // Removals only carry an id and cannot be filtered by player. Ids we don't have are ignored.
+        .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'buildings' }, (change) => {
+          if (playerId !== id || !buildings.has(change.old.id)) return;
+          removeBuilding(change.old.id);
+          dumpstersChanged();
+        })
         .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'vehicles' }, (change) => {
           if (playerId === id) removeVehicle(change.old.id);
         })
