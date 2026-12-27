@@ -116,7 +116,6 @@
     #vehicle.moves .title { margin: -24px -24px 0; padding: 24px 24px 0; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
     #vehicle.moves .card { box-shadow: 0 8px 30px rgba(0, 0, 0, .45); }
     #vehicle.moving .title { cursor: grabbing; }
-    #vehicle.moved { background: none; }
     #vehicle h1 { font-size: 18px; overflow-wrap: anywhere; }
     #vehicle p { margin: 0; font-size: 14px; }
     #vehicle-picture .truck-image { width: 84px; height: 60px; }
@@ -1526,6 +1525,7 @@
     function showVehicleDetails(id) {
       openVehicle = id;
       vehicleMode('view');
+      if (vehicleBox.hidden) Object.assign(vehicleSpot, { x: 0, y: 0 });
       vehicleBox.hidden = false;
       placeVehicle();
       refreshVehicle();
@@ -6092,7 +6092,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     // ---- Moving the vehicle window ----
 
-    // Dragged by its top part. It stays where it was put until the page is closed. Phones keep the sheet at the bottom.
+    // Dragged by its top part. It's back in the middle each time it opens. Phones keep the sheet at the bottom.
     const vehicleCard = vehicleBox.querySelector('.card');
     const vehicleSpot = { x: 0, y: 0 }; // How far it is from the middle.
     let vehicleGrab = null;
@@ -6105,7 +6105,6 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const x = Math.max(-roomX, Math.min(roomX, vehicleSpot.x));
       const y = Math.max(-roomY, Math.min(roomY, vehicleSpot.y));
       vehicleBox.classList.toggle('moves', moves);
-      vehicleBox.classList.toggle('moved', moves && Boolean(vehicleSpot.x || vehicleSpot.y)); // The map isn't dimmed then.
       vehicleCard.style.transform = moves && (x || y) ? `translate(${x}px, ${y}px)` : '';
       return { x, y };
     }
