@@ -265,6 +265,8 @@
     .can-pile[data-level="waiting"] { color: #5f6a65; border-style: dashed; }
     .can-pile[data-level="nearly"] { color: #a86400; }
     .can-pile[data-level="full"] { color: #c62828; }
+    .can-pile[data-picked], .dumpster-icon.can[data-picked] { border-color: #fff !important; background: #00703c; color: #fff !important; }
+    .can-pile[data-picked="some"] { background: #5f9c7d; }
     .can-pin { display: flex; align-items: center; justify-content: center; border: 2px solid #fff; border-radius: 50%; background: #00703c; color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
     #owned li.dumpster .vehicle { flex: 1 1 0; }
     #owned li.dumpster .vehicle svg { width: 16px; }
@@ -322,6 +324,7 @@
     #route-days input { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; }
     #route-tools button { flex: 1 1 auto; padding: 6px 10px; font-size: 14px; }
     #route-stops { flex: none; max-height: 30vh; margin: 0; padding: 0; overflow-y: auto; border: 2px solid var(--line); border-radius: 10px; list-style: none; }
+    #route-stops .more { padding: 8px 10px; color: var(--muted); font-size: 14px; }
     #route-stops li + li { border-top: 1px solid var(--line); }
     #route-stops button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 0; background: none; color: inherit; font-size: 14px; font-weight: 400; text-align: left; }
     #route-stops button:hover, #route-stops button[aria-pressed="true"] { background: var(--soft); }
@@ -696,6 +699,7 @@
       <label id="group-name-row">Name <input id="group-name" type="text" maxlength="60"></label>
       <p id="group-message" class="form-message" role="alert"></p>
       <button id="group-save" type="submit">Save group</button>
+      <button id="group-send" type="button" class="plain">Send a truck to this group</button>
       <button id="group-remove" type="button" class="plain">Ungroup</button>
       <button id="group-cancel" type="button" class="plain">Cancel</button>
     </form>
@@ -735,7 +739,7 @@
     </div>
     <div id="route-filters" role="group" aria-label="Kind of route" hidden>
       <button type="button" data-show="commercial" aria-pressed="true">Commercial (dumpsters)</button>
-      <button type="button" data-show="residential" aria-pressed="false">Residential</button>
+      <button type="button" data-show="residential" aria-pressed="false">Residential (cans)</button>
     </div>
     <ul id="owned"></ul>
   </section>
@@ -2748,7 +2752,6 @@
       return Math.floor(dumpsterSize(size).pay / 2);
     }
     function fineNote({ size, full_at, fined }) {
-      if (!size) return ''; // Trash cans are not fined yet, because nothing can empty them.
       if (fined) return `You were fined ${formatMoney(fineOf(size))}. It won't be fined again until it's emptied.`;
       return full_at ? `Empty it by ${clock(Date.parse(full_at) + FINE_AFTER)} or pay a ${formatMoney(fineOf(size))} fine.` : '';
     }
@@ -2905,8 +2908,8 @@
       if (state.fines.length) {
         const total = formatMoney(state.fines.reduce((sum, one) => sum + one.money, 0));
         news.push(state.fines.length === 1
-          ? `You were fined ${total} because the dumpster at ${state.fines[0].address} was full for over 24 hours.`
-          : `You were fined ${total} because ${state.fines.length} dumpsters were full for over 24 hours.`);
+          ? `You were fined ${total} because the ${state.fines[0].size ? 'dumpster' : 'trash can'} at ${state.fines[0].address} was full for over 24 hours.`
+          : `You were fined ${total} because ${state.fines.length} ${kindsOf(state.fines)} were full for over 24 hours.`);
       }
       if (news.length) showMessage(news.join(' '));
       useRouteState(state);
@@ -3109,7 +3112,10 @@
       });
       [...runs, ...cartTrips].forEach((run) => {
         if (!run.leg) return;
-        const [start, end] = [Date.parse(run.leg_start), Date.parse(run.leg_end)];
+        const start = Date.parse(run.leg_start);
+        // The end of the time is spent standing at the stop, while the crew empties the can.
+        const working = run.pace && plans.has(run.plan_id) && (run.leg === 'main' || (run.leg === 'back' && run.stop < plans.get(run.plan_id).stops.length));
+        const end = Date.parse(run.leg_end) - (working ? run.pace * 1000 : 0);
         drives.push({ id: run.vehicle_id, out: true, road: run.cans ? cartRoad(run) : runRoad(run), back: false, from: start, to: end });
       });
       drives.forEach((drive) => {
@@ -3161,7 +3167,7 @@
       }
       // Something was due since the last answer, such as a truck arriving or a fine.
       const times = trips.flatMap((trip) => [trip.starts_at, trip.arrives_at, trip.ends_at]).map((time) => Date.parse(time));
-      dumpsters.forEach((one) => { if (one.size && one.full_at && !one.fined) times.push(Date.parse(one.full_at) + FINE_AFTER); });
+      dumpsters.forEach((one) => { if (one.full_at && !one.fined) times.push(Date.parse(one.full_at) + FINE_AFTER); });
       cartTrips.forEach((trip) => times.push(Date.parse(trip.leg_end || trip.starts_at)));
       runs.forEach((run) => times.push(Date.parse(run.leg_end || run.starts_at)));
       routes.forEach((route) => times.push(Date.parse(route.next_run_at)));
@@ -3189,7 +3195,10 @@
       if (!home) marker.addTo(map); // Homes are drawn by drawCans.
       marker.on('click', () => {
         if (grouping || placingCans) return;
-        if (picking && !home) { toggleStop(customer.id); return; }
+        if (picking) {
+          if (pickingCans()) { if (home) pickCans([customer.id]); } else if (!home) toggleStop(customer.id);
+          return;
+        }
         if (!delivering || home) { showCustomerDetails(customer.id); return; }
         const pick = delivering;
         setDelivering(null);
@@ -3203,9 +3212,9 @@
     // There can be thousands of cans, so only the ones on the screen are drawn. Zoomed out, cans that would
     // overlap become one icon with a number: a whole group when it fits in a small space, or else the area.
     const FAR_ZOOM = 10; // From here out, only buildings and trucks are shown.
-    const SINGLE_ZOOM = 17; // From here on, every can has its own icon.
+    const SINGLE_ZOOM = 18; // From here on, every can has its own icon.
     const PILE_SIZE = 80; // Pixels. Cans within this distance of the first one share an icon.
-    const GROUP_SIZE = 180; // Pixels. A group wider than this is merged by area instead.
+    const GROUP_SIZE = 700; // Pixels. A group wider than this is merged by area instead.
     const shownCans = new Map(); // what is drawn: home id or pile name -> its marker
     let piles = null; // Worked out once for each zoom, until the cans change.
     let pilesZoom = null;
@@ -3265,6 +3274,7 @@
       const label = document.createElement('span');
       const marker = L.marker(center, { icon: L.divIcon({ className: 'can-pile-spot', html: box, iconSize: [26, 26] }) });
       marker.box = box;
+      marker.ids = ids;
       marker.bindTooltip(label, { direction: 'bottom', offset: [0, 12] });
       marker.on('mouseover focus', () => {
         const level = canLevel(ids);
@@ -3273,6 +3283,7 @@
       });
       marker.on('click', () => {
         if (grouping || placingCans) return;
+        if (picking) { if (pickingCans()) pickCans(ids); return; }
         // Far enough in to split them up.
         const zoom = Math.max(map.getZoom() + 1, Math.min(18, map.getBoundsZoom(bounds, false, L.point(80, 120))));
         map.setView(bounds.getCenter(), Math.min(zoom, map.getMaxZoom()));
@@ -3283,7 +3294,7 @@
 
     function drawCans() {
       const zoom = map.getZoom();
-      const far = zoom <= FAR_ZOOM;
+      const far = zoom <= FAR_ZOOM && !pickingCans();
       mapElement.classList.toggle('far', far); // Hides the dumpsters.
       if (!piles || pilesZoom !== zoom) {
         piles = far ? [] : makePiles(zoom);
@@ -3310,6 +3321,7 @@
         marker.remove();
         shownCans.delete(key);
       });
+      markCans();
     }
     map.on('moveend', () => { if (playerId && dumpstersReady) drawCans(); });
 
@@ -3556,7 +3568,7 @@
       }));
       document.getElementById('customer-empty').disabled = !here.some((one) => one.filling_since);
       const home = customer.kind === 'residential';
-      document.getElementById('customer-empty').hidden = document.getElementById('customer-add').hidden = home;
+      document.getElementById('customer-add').hidden = home;
       if (!customerGroup.disabled) refreshCustomerGroup(customer);
       const add = document.getElementById('customer-add');
       add.disabled = here.length >= MAX_DUMPSTERS;
@@ -3566,7 +3578,7 @@
 
     document.getElementById('customer-close').addEventListener('click', closeCustomer);
     document.getElementById('customer-add').addEventListener('click', () => openOrder({ kind: 'deliver', customer: customers.get(openCustomer).customer }));
-    document.getElementById('customer-empty').addEventListener('click', () => openRoute('now', { stops: [openCustomer] }));
+    document.getElementById('customer-empty').addEventListener('click', () => openRoute('now', { stops: [openCustomer], kind: customers.get(openCustomer).customer.kind }));
     document.getElementById('customer-show').addEventListener('click', () => {
       const id = openCustomer;
       closeCustomer();
@@ -4137,6 +4149,7 @@
       const at = clock(Date.parse(run.leg_end));
       if (run.leg === 'out') return `Going to the landfill. Gets there at ${at}.`;
       if (run.stop >= plan.stops.length) return `Driving home. In the Yard at ${at}.`;
+      if (plan.kind === 'residential') return `Can ${run.stop + 1} of ${plan.stops.length}: ${stopName(plan.stops[run.stop])}. Emptied at ${at}.`;
       return `Going to ${stopName(plan.stops[run.stop])}. Gets there at ${at}.`;
     }
 
@@ -4145,11 +4158,11 @@
       const { seconds, stops } = plans.get(run.plan_id);
       const last = stops.length - 1;
       const next = run.stop + (run.leg === 'main' || run.leg === 'back' ? 1 : 0);
-      let left = run.leg === 'out' ? seconds.back[run.stop - 1] : 0;
+      let left = run.leg === 'out' ? seconds.back[run.stop - 1] + (run.stop <= last ? run.pace : 0) : 0;
       if (run.leg === 'back' && run.stop > last) return Date.parse(run.leg_end);
       if (run.leg !== 'out' || run.stop <= last) {
         const from = run.leg === 'out' ? run.stop + 1 : next;
-        for (let i = from; i <= last; i += 1) left += seconds.main[i];
+        for (let i = from; i <= last; i += 1) left += seconds.main[i] + run.pace;
         left += seconds.out[last] + seconds.back[last];
       }
       return Date.parse(run.leg_end) + left * 1000;
@@ -4179,16 +4192,21 @@
 
     function drawRoutes() {
       for (const button of routeFilters.children) button.setAttribute('aria-pressed', String(button.dataset.show === shownRoutes));
-      routeButtons.hidden = shownRoutes !== 'commercial';
-      const items = shownRoutes === 'commercial' ? [...runs.map(runItem), ...routes.map(routeItem)].filter(Boolean) : [];
+      const kind = (one) => plans.has(one.plan_id) && plans.get(one.plan_id).kind === shownRoutes;
+      const items = [...runs.filter(kind).map(runItem), ...routes.filter(kind).map(routeItem)].filter(Boolean);
       if (!items.length) {
         const empty = document.createElement('li');
         empty.className = 'none';
-        empty.textContent = shownRoutes === 'residential' ? 'Residential routes come next. Rear loaders will empty your trash cans.'
+        empty.textContent = shownRoutes === 'residential' ? 'No residential routes yet. Send a rear loader now, or make a route that you approve each day.'
           : 'No routes yet. Send a truck now, or make a route that you approve each day.';
         items.push(empty);
       }
       ownedList.replaceChildren(...items);
+    }
+
+    function stopCount(count, { kind }) {
+      const word = kind === 'residential' ? 'can' : 'stop';
+      return `${count} ${count === 1 ? word : word + 's'}`;
     }
 
     function runItem(run) {
@@ -4207,9 +4225,10 @@
       item.classList.add('run');
       item.append(smallLine(runNote(run), 'tons now'));
       if (run.leg) {
-        item.append(smallLine(`${run.stop} of ${plan.stops.length} stops. ${tons(run.load_lbs / 2000)} of ${tons(truckRoom(vehicle) / 2000)} tons on board. Earned ${formatMoney(run.earned)}. Home around ${clock(homeTime(run))}.`));
+        const homes = plan.kind === 'residential';
+        item.append(smallLine(`${run.stop} of ${plan.stops.length} ${homes ? 'cans' : 'stops'}. ${tons(run.load_lbs / 2000)} of ${tons(truckRoom(vehicle) / 2000)} tons on board. Earned ${formatMoney(run.earned)}. Home around ${clock(homeTime(run))}.`));
       } else {
-        item.append(smallLine(`${plan.stops.length} ${plan.stops.length === 1 ? 'stop' : 'stops'}`));
+        item.append(smallLine(stopCount(plan.stops.length, plan)));
       }
       return item;
     }
@@ -4226,8 +4245,10 @@
       const item = listRow(ROUTE_SVG, route.name, () => openRoute('route', { route }), 'Edit', () => openRoute('route', { route }));
       item.querySelector('ul').remove();
       const stops = plan.stops.filter((id) => customers.has(id)).length;
-      const truck = !vehicle ? 'needs a truck' : vehicleLabel(vehicle) + (emptySeats(vehicle) ? ' (needs a driver)' : '');
-      item.append(smallLine(`${daysText(route.days)} at ${timeText(route.leaves_at)}. ${stops} ${stops === 1 ? 'stop' : 'stops'}, ${truck}.`));
+      const truck = !vehicle ? 'needs a truck' : vehicleLabel(vehicle) + (emptySeats(vehicle) ? ' (needs more crew)' : '');
+      const streets = plan.groups.filter((id) => groupNames.has(id)).map((id) => groupNames.get(id));
+      const where = !streets.length ? '' : ` from ${streets.slice(0, 3).join(', ')}${streets.length > 3 ? ` and ${streets.length - 3} more` : ''}`;
+      item.append(smallLine(`${daysText(route.days)} at ${timeText(route.leaves_at)}. ${stopCount(stops, plan)}${where}, ${truck}.`));
       const line = document.createElement('div');
       line.className = 'approve';
       const when = clock(Date.parse(route.next_run_at));
@@ -4244,7 +4265,7 @@
       if (last) {
         const time = clock(Date.parse(last.at));
         item.append(smallLine(last.skipped ? `Didn't leave ${time} because ${SKIPPED[last.skipped] || 'something was wrong'}.`
-          : `Last time: back ${time}, emptied ${last.emptied} ${last.emptied === 1 ? 'dumpster' : 'dumpsters'}, earned ${formatMoney(last.earned)}.`));
+          : `Last time: back ${time}, emptied ${last.emptied} ${plan.kind === 'residential' ? 'trash can' : 'dumpster'}${last.emptied === 1 ? '' : 's'}, earned ${formatMoney(last.earned)}.`));
       }
       return item;
     }
@@ -4275,6 +4296,10 @@
       tab.querySelector('.wide').textContent = count ? `Routes (${count})` : 'Routes';
       if (count) tab.dataset.count = count; else delete tab.dataset.count;
       tab.title = count ? `${count} to approve` : '';
+      for (const button of routeFilters.children) {
+        const waiting = routes.filter((route) => !route.approved && Date.parse(route.next_run_at) <= soon && (plans.get(route.plan_id) || {}).kind === button.dataset.show).length;
+        button.textContent = (button.dataset.show === 'residential' ? 'Residential (cans)' : 'Commercial (dumpsters)') + (waiting ? `: ${waiting}` : '');
+      }
     }
 
     routeFilters.addEventListener('click', (event) => {
@@ -4284,6 +4309,152 @@
       ownedList.scrollTop = 0;
       refreshOwned();
     });
+
+    // ---- The best order for cans ----
+
+    const MAX_CANS = 150; // The database checks this too, in store_plan.
+    const TABLE_SPOTS = 100; // The most spots the directions service compares at once.
+
+    // Driving seconds from every spot to every other one.
+    async function driveTable(spots) {
+      if (spots.length <= TABLE_SPOTS) {
+        const path = spots.map((one) => `${one.lng.toFixed(6)},${one.lat.toFixed(6)}`).join(';');
+        for (const server of ROAD_SERVERS) {
+          try {
+            const answer = await (await fetch(`${server}/table/v1/driving/${path}?annotations=duration`)).json();
+            if (answer.code === 'Ok') return answer.durations.map((row) => row.map((value) => value ?? 1e6));
+          } catch (error) {
+            console.error(error);
+          }
+        }
+      }
+      // Too many spots, or no answer: go by distance instead.
+      return spots.map((a) => spots.map((b) => apart(a, b) / 8));
+    }
+
+    // Finds a short way from the first spot, through all of them, to the last spot. It starts by always going to
+    // the closest one left, and then keeps improving: turning a stretch around, or moving a few stops elsewhere.
+    function bestOrder(time) {
+      const end = time.length - 1;
+      const left = new Set(Array.from({ length: end - 1 }, (_, i) => i + 1));
+      let path = [0];
+      while (left.size) {
+        const from = time[path[path.length - 1]];
+        let next = null;
+        left.forEach((one) => { if (next === null || from[one] < from[next]) next = one; });
+        left.delete(next);
+        path.push(next);
+      }
+      path.push(end);
+      const stopAt = performance.now() + 400;
+      for (let better = true; better && performance.now() < stopAt;) {
+        better = false;
+        // How long the path takes up to each stop, forward and backward. Streets can be one-way.
+        const there = [0];
+        const back = [0];
+        for (let i = 1; i <= end; i += 1) {
+          there[i] = there[i - 1] + time[path[i - 1]][path[i]];
+          back[i] = back[i - 1] + time[path[i]][path[i - 1]];
+        }
+        search: for (let i = 1; i < end; i += 1) {
+          for (let j = i; j < end; j += 1) {
+            const [a, b, c, d] = [path[i - 1], path[i], path[j], path[j + 1]];
+            const now = time[a][b] + there[j] - there[i] + time[c][d];
+            if (j > i && time[a][c] + back[j] - back[i] + time[b][d] < now - 0.01) {
+              path = [...path.slice(0, i), ...path.slice(i, j + 1).reverse(), ...path.slice(j + 1)];
+              better = true;
+              break search;
+            }
+            if (j - i > 2) continue;
+            const saved = time[a][b] + time[c][d] - time[a][d];
+            if (saved <= 0.01) continue;
+            for (let k = 0; k < end; k += 1) {
+              if (k >= i - 1 && k <= j) continue;
+              const [e, f] = [path[k], path[k + 1]];
+              if (time[e][b] + time[c][f] - time[e][f] < saved - 0.01) {
+                const moved = path.slice(i, j + 1);
+                const rest = [...path.slice(0, i), ...path.slice(j + 1)];
+                const spot = rest.indexOf(e) + 1;
+                path = [...rest.slice(0, spot), ...moved, ...rest.slice(spot)];
+                better = true;
+                break search;
+              }
+            }
+          }
+        }
+      }
+      return path.slice(1, -1).map((one) => one - 1);
+    }
+
+    async function sortStops(yard, dump, stops) {
+      const homes = stops.map((id) => customers.get(id).customer);
+      return bestOrder(await driveTable([yard, ...homes, dump])).map((i) => stops[i]);
+    }
+
+    // Seconds at each can. The database uses the same ones, in step_run.
+    function crewPace(vehicle) {
+      return [60, 40, 20][Math.max(1, Math.min(3, crewSize(vehicle))) - 1];
+    }
+
+    function crewSize(vehicle) {
+      return [...employees.values()].filter((person) => person.vehicle_id === vehicle.id).length;
+    }
+
+    function groupMembers(id) {
+      return homesOnly().filter((one) => one.group_id === id).map((one) => one.id);
+    }
+
+    // Adds these cans to the route, or takes them out when they are all in it already. Cans in a group go together.
+    function pickCans(ids) {
+      if (!draft || draft.busy) return;
+      const all = new Set(ids);
+      ids.forEach((id) => {
+        const { group_id: group } = customers.get(id).customer;
+        if (groupNames.has(group)) groupMembers(group).forEach((one) => all.add(one));
+      });
+      const picked = new Set(draft.stops);
+      routeMessage.textContent = '';
+      if (all.size > MAX_CANS) routeMessage.textContent = `That's ${all.size} cans, and a route can have up to ${MAX_CANS}. Split them into smaller groups first.`;
+      else if ([...all].every((id) => picked.has(id))) all.forEach((id) => picked.delete(id));
+      else if (new Set([...picked, ...all]).size > MAX_CANS) routeMessage.textContent = `A route can have up to ${MAX_CANS} cans. Make another route for the rest.`;
+      else all.forEach((id) => picked.add(id));
+      draft.stops = [...picked];
+      refreshRoute();
+    }
+
+    function pickRow(ids, name, press) {
+      const row = document.createElement('li');
+      const button = document.createElement('button');
+      const mark = document.createElement('b');
+      const text = document.createElement('span');
+      const level = document.createElement('i');
+      const picked = ids.filter((id) => draft.stops.includes(id)).length;
+      const full = canLevel(ids);
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(picked === ids.length));
+      mark.textContent = picked === ids.length ? '✓' : picked ? '–' : '+';
+      text.textContent = name;
+      level.textContent = full < 0 ? 'on its way' : Math.floor(full * 100) + '%';
+      button.append(mark, text, level);
+      button.addEventListener('click', press);
+      row.append(button);
+      return row;
+    }
+
+    // Groups first, and then cans without one.
+    function canRows() {
+      const rows = groups.map((group) => [group, groupMembers(group.id)]).filter(([, ids]) => ids.length)
+        .map(([group, ids]) => pickRow(ids, `${group.name} (${ids.length} ${ids.length === 1 ? 'can' : 'cans'})`, () => pickCans(ids)));
+      const loose = homesOnly().filter((one) => !groupNames.has(one.group_id));
+      rows.push(...loose.slice(0, 100).map((one) => pickRow([one.id], one.address, () => pickCans([one.id]))));
+      if (loose.length > 100) {
+        const more = document.createElement('li');
+        more.className = 'more';
+        more.textContent = `${loose.length - 100} more cans have no group. Pick those on the map, or group them first.`;
+        rows.push(more);
+      }
+      return rows;
+    }
 
     // ---- Planning the roads ----
 
@@ -4308,12 +4479,22 @@
     }
 
     // Leaves out points that make no visible difference, about 5 meters.
-    function thinRoad(points) {
-      return L.LineUtil.simplify(points.map(([lat, lng]) => L.point(lng * 1e5, lat * 1e5)), 5).map(({ x, y }) => [y / 1e5, x / 1e5]);
+    function thinRoad(points, meters = 5) {
+      return L.LineUtil.simplify(points.map(([lat, lng]) => L.point(lng * 1e5, lat * 1e5)), meters).map(({ x, y }) => [y / 1e5, x / 1e5]);
     }
 
     // The roads between spots, one for each step along the list.
-    async function findLegs(spots) {
+    const LEGS_AT_ONCE = 90;
+    async function findLegs(spots, meters) {
+      // Long lists are asked for in parts, about one a second to go easy on the free service.
+      if (spots.length > LEGS_AT_ONCE) {
+        const legs = [];
+        for (let i = 0; i < spots.length - 1; i += LEGS_AT_ONCE - 1) {
+          if (i) await new Promise((done) => { setTimeout(done, 1000); });
+          legs.push(...await findLegs(spots.slice(i, i + LEGS_AT_ONCE), meters));
+        }
+        return legs;
+      }
       const path = spots.map((one) => `${one.lng.toFixed(6)},${one.lat.toFixed(6)}`).join(';');
       let problem;
       for (const server of ROAD_SERVERS) {
@@ -4324,7 +4505,7 @@
           if (answer.code !== 'Ok') throw new Error('Directions failed: ' + answer.code);
           return answer.routes[0].legs.map((leg, i) => ({
             seconds: driveSeconds(leg.duration, spots[i], spots[i + 1]),
-            road: packRoad(thinRoad(leg.steps.flatMap((step) => readRoad(step.geometry))))
+            road: packRoad(thinRoad(leg.steps.flatMap((step) => readRoad(step.geometry)), meters))
           }));
         } catch (error) {
           problem = error;
@@ -4335,29 +4516,33 @@
     }
 
     // Every road the truck could need: stop to stop, and from each stop to the landfill and on to the next one.
-    async function makePlan(yard, dump, stops) {
+    async function makePlan(yard, dump, picked, { kind, groups: streets } = { kind: 'commercial', groups: [] }) {
+      const stops = kind === 'residential' ? await sortStops(yard, dump, picked) : picked;
       const people = stops.map((id) => customers.get(id).customer);
       const straight = await findLegs([yard, ...people]);
-      const around = await findLegs([...people.flatMap((one) => [one, dump]), yard]);
+      const around = await findLegs([...people.flatMap((one) => [one, dump]), yard], kind === 'residential' ? 15 : 5);
       const lists = { main: straight, out: around.filter((_, i) => i % 2 === 0), back: around.filter((_, i) => i % 2 === 1) };
       const take = (key) => Object.fromEntries(Object.entries(lists).map(([name, legs]) => [name, legs.map((leg) => leg[key])]));
-      return { id: crypto.randomUUID(), yard_id: yard.id, landfill_id: dump.id, stops, seconds: take('seconds'), roads: take('road') };
+      return { id: crypto.randomUUID(), yard_id: yard.id, landfill_id: dump.id, kind, groups: streets, stops, seconds: take('seconds'), roads: take('road') };
     }
 
-    // When a customer leaves, routes that visited them need new roads.
+    // When a customer leaves, or a picked group gets more cans, the route needs new roads.
     async function mendRoutes() {
       const player = playerId;
       for (const route of routes) {
         const plan = plans.get(route.plan_id);
         const left = plan ? plan.stops.filter((id) => customers.has(id)) : [];
-        if (!left.length || left.length === plan.stops.length || mended.has(route.plan_id)) continue;
+        if (!left.length || mended.has(route.plan_id)) continue;
+        const streets = plan.groups.filter((id) => groupNames.has(id));
+        const fresh = streets.flatMap(groupMembers).filter((id) => !left.includes(id)).slice(0, Math.max(0, MAX_CANS - left.length));
+        if (left.length === plan.stops.length && !fresh.length) continue;
         const [yard, dump] = [buildings.get(plan.yard_id), buildings.get(plan.landfill_id)];
         if (!yard || !dump) continue; // Still loading. The next update tries again.
         mended.add(route.plan_id);
         try {
-          const fresh = await makePlan(yard.building, dump.building, left);
+          const better = await makePlan(yard.building, dump.building, [...left, ...fresh], { kind: plan.kind, groups: streets });
           if (player !== playerId) return;
-          const { data, error } = await db.rpc('save_route', { route_id: route.id, route_name: route.name, truck_id: route.vehicle_id, leaves: route.leaves_at, on_days: route.days, plan: fresh });
+          const { data, error } = await db.rpc('save_route', { route_id: route.id, route_name: route.name, truck_id: route.vehicle_id, leaves: route.leaves_at, on_days: route.days, plan: better });
           if (player !== playerId) return;
           if (error) throw error;
           useDumpsterState(data);
@@ -4377,9 +4562,9 @@
       return [...buildings.values()].map(({ building }) => building).filter(({ type }) => type === 'landfill');
     }
 
-    function openRoute(mode, { route = null, stops = [] } = {}) {
+    function openRoute(mode, { route = null, stops = [], kind = 'commercial' } = {}) {
       const plan = route && plans.get(route.plan_id);
-      draft = { mode, route, id: route ? route.id : crypto.randomUUID(), stops: plan ? plan.stops.filter((id) => customers.has(id)) : stops, plan: null, busy: false, asked: false };
+      draft = { mode, route, kind: plan ? plan.kind : kind, id: route ? route.id : crypto.randomUUID(), stops: plan ? plan.stops.filter((id) => customers.has(id)) : stops, plan: null, busy: false, asked: false };
       const saved = mode === 'route';
       document.getElementById('route-title').textContent = !saved ? 'Send a truck now' : route ? 'Edit route' : 'New route';
       document.getElementById('route-schedule').hidden = !saved;
@@ -4390,10 +4575,10 @@
       routeMessage.textContent = '';
 
       const trucks = [...vehicles.values()].flatMap((parked) => [...parked.values()])
-        .filter((one) => (vehicleType(one.type) || {}).category === 'front_loader' && buildings.has(one.building_id) && (saved || !emptySeats(one)))
+        .filter((one) => (vehicleType(one.type) || {}).category === (draft.kind === 'residential' ? 'rear_loader' : 'front_loader') && buildings.has(one.building_id) && (saved || !emptySeats(one)))
         .sort((a, b) => Boolean(truckNote(a.id)) - Boolean(truckNote(b.id)));
       routeTruck.replaceChildren(...trucks.map((one) => new Option(
-        `${vehicleLabel(one)}, ${buildings.get(one.building_id).building.name}${emptySeats(one) ? ' (needs a driver)' : !saved && truckNote(one.id) ? ' (out, goes after)' : ''}`, one.id)));
+        `${vehicleLabel(one)}, ${buildings.get(one.building_id).building.name}${emptySeats(one) ? ' (needs more crew)' : !saved && truckNote(one.id) ? ' (out, goes after)' : ''}`, one.id)));
       if (route && trucks.some((one) => one.id === route.vehicle_id)) routeTruck.value = route.vehicle_id;
       routeDump.replaceChildren(...landfills().map((one) => new Option(`${one.name} (${tons(one.capacity - one.filled)} tons free)`, one.id)));
       if (plan) routeDump.value = plan.landfill_id; else pickNearestDump();
@@ -4432,12 +4617,18 @@
       return [...customers.keys()].filter((id) => customers.get(id).customer.kind !== 'residential');
     }
 
+    function crewText(vehicle) {
+      const people = Math.max(1, crewSize(vehicle));
+      return `With ${people === 1 ? 'only a driver' : `a crew of ${people}`}, each can takes ${crewPace(vehicle)} seconds.${people < 3 ? ' More crew makes it faster.' : ''}`;
+    }
+
     function refreshRoute() {
       if (!draft) return;
       draft.stops = draft.stops.filter((id) => customers.has(id));
-      const people = businesses();
-      const rest = people.filter((id) => !draft.stops.includes(id)).sort((a, b) => customerLevel(b) - customerLevel(a));
-      document.getElementById('route-stops').replaceChildren(...[...draft.stops, ...rest].map((id) => {
+      const cans = draft.kind === 'residential';
+      const people = cans ? homesOnly() : businesses();
+      const rest = cans ? [] : people.filter((id) => !draft.stops.includes(id)).sort((a, b) => customerLevel(b) - customerLevel(a));
+      document.getElementById('route-stops').replaceChildren(...(cans ? canRows() : [...draft.stops, ...rest].map((id) => {
         const row = document.createElement('li');
         const button = document.createElement('button');
         const number = document.createElement('b');
@@ -4454,16 +4645,19 @@
         button.addEventListener('click', () => toggleStop(id));
         row.append(button);
         return row;
-      }));
-      document.getElementById('route-count').textContent = people.length
+      })));
+      document.getElementById('route-count').textContent = cans ? (people.length
+        ? `${draft.stops.length} ${draft.stops.length === 1 ? 'can' : 'cans'} picked. You can pick up to ${MAX_CANS}.` : 'You have no homes with trash cans yet.')
+        : people.length
         ? `Stops, in order: ${draft.stops.length} of ${Math.min(people.length, MAX_STOPS)} picked` : 'You have no dumpster customers yet.';
       document.getElementById('route-tools').hidden = !people.length;
+      document.getElementById('route-sort').hidden = cans; // Cans are always put in the best order.
       const lbs = draft.stops.flatMap(dumpstersAt).filter((one) => one.filling_since).reduce((sum, one) => sum + Math.floor(fullness(one) * dumpsterSize(one.size).max_lbs), 0);
       const vehicle = findVehicle(routeTruck.value);
-      document.getElementById('route-info').textContent = !vehicle ? (draft.mode === 'now' ? 'You need a front loader with a driver.' : 'You need a front loader first. Buy one in a Yard\'s vehicle market.')
+      document.getElementById('route-info').textContent = !vehicle ? (draft.mode === 'now' ? `You need a ${cans ? 'rear' : 'front'} loader with its crew.` : `You need a ${cans ? 'rear' : 'front'} loader first. Buy one in a Yard's vehicle market.`)
         : !routeDump.value ? 'You need a landfill first, so the truck has somewhere to unload.'
-        : draft.stops.length ? `About ${lbs < 2000 ? tons(lbs) + ' lbs' : tons(lbs / 2000) + ' tons'} there right now. This truck holds ${tons(truckRoom(vehicle) / 2000)} tons, goes to the landfill when it's full, and unloads there before it goes home.` : 'Pick at least one stop.';
-      routeSave.textContent = draft.busy ? 'Finding the way...' : draft.mode === 'now' ? 'Send the truck' : 'Save route';
+        : draft.stops.length ? `About ${lbs < 2000 ? tons(lbs) + ' lbs' : tons(lbs / 2000) + (tons(lbs / 2000) === '1' ? ' ton' : ' tons')} there right now. This truck holds ${tons(truckRoom(vehicle) / 2000)} tons, goes to the landfill when it's full, and unloads there before it goes home.` + (cans ? ` The best order is worked out for you. ${crewText(vehicle)}` : '') : cans ? 'Pick at least one can or group.' : 'Pick at least one stop.';
+      routeSave.textContent = draft.busy ? (cans ? 'Planning the best route...' : 'Finding the way...') : draft.mode === 'now' ? 'Send the truck' : 'Save route';
       routeSave.disabled = draft.busy || !vehicle || !routeDump.value || !draft.stops.length;
       routeDelete.textContent = draft.asked ? 'Click again to delete this route' : 'Delete route';
       routeDelete.disabled = draft.busy;
@@ -4481,15 +4675,31 @@
     }
 
     // Numbers on the dumpsters while picking them on the map.
+    function pickingCans() {
+      return picking && Boolean(draft) && draft.kind === 'residential';
+    }
+
+    function markCans() {
+      const picked = new Set(pickingCans() ? draft.stops : []);
+      shownCans.forEach((marker, key) => {
+        const ids = marker.ids || [key];
+        const element = marker.box || marker.getElement();
+        const count = ids.filter((id) => picked.has(id)).length;
+        if (count) element.dataset.picked = count === ids.length ? 'all' : 'some'; else delete element.dataset.picked;
+      });
+    }
+
     function markPicks() {
       customers.forEach(({ marker }, id) => {
         const at = picking && draft ? draft.stops.indexOf(id) : -1;
         const element = marker.getElement();
         if (!element) return;
-        if (at >= 0) element.dataset.pick = at + 1; else delete element.dataset.pick;
+        if (at >= 0 && draft.kind === 'commercial') element.dataset.pick = at + 1; else delete element.dataset.pick;
       });
+      markCans();
       document.getElementById('pick-note').querySelector('span').textContent =
-        `Click dumpsters on the map to add or remove them. ${draft ? draft.stops.length : 0} picked.`;
+        draft && draft.kind === 'residential' ? `Click cans on the map to add or remove them. A group is picked all at once. ${draft.stops.length} picked. ${routeMessage.textContent}`
+          : `Click dumpsters on the map to add or remove them. ${draft ? draft.stops.length : 0} picked.`;
     }
 
     function setPicking(on) {
@@ -4501,16 +4711,22 @@
         map.closePopup();
         closeCustomer();
       }
+      piles = null;
+      if (playerId && dumpstersReady) drawCans(); // Cans show at any distance while picking them.
       if (draft) refreshRoute(); else markPicks();
     }
 
-    document.getElementById('send-truck').addEventListener('click', () => openRoute('now'));
-    document.getElementById('new-route').addEventListener('click', () => openRoute('route'));
+    document.getElementById('send-truck').addEventListener('click', () => openRoute('now', { kind: shownRoutes }));
+    document.getElementById('new-route').addEventListener('click', () => openRoute('route', { kind: shownRoutes }));
     document.getElementById('route-cancel').addEventListener('click', closeRoute);
     document.getElementById('route-pick').addEventListener('click', () => setPicking(true));
     document.getElementById('pick-done').addEventListener('click', () => setPicking(false));
     document.getElementById('route-all').addEventListener('click', () => {
-      for (const id of businesses()) if (!draft.stops.includes(id) && draft.stops.length < MAX_STOPS) draft.stops.push(id);
+      if (draft.kind === 'residential') {
+        const all = homesOnly().map((one) => one.id);
+        draft.stops = [...new Set([...draft.stops, ...all])].slice(0, MAX_CANS);
+        routeMessage.textContent = all.length > MAX_CANS ? `A route can have up to ${MAX_CANS} cans, so not all of them fit.` : '';
+      } else for (const id of businesses()) if (!draft.stops.includes(id) && draft.stops.length < MAX_STOPS) draft.stops.push(id);
       refreshRoute();
     });
     // Always goes to the closest stop that is left.
@@ -4530,6 +4746,7 @@
 
     const ROUTE_PROBLEMS = {
       'Truck needs a driver': 'That truck needs a driver first.',
+      'Bad directions': 'The directions didn\'t add up. Try again.',
       'Truck has too much to do': 'That truck already has 20 jobs waiting.',
       'Too far away': 'Every stop and the landfill have to be within 100 miles of the truck\'s Yard.',
       'Customer not found': 'One of those customers is gone. Check the stops and try again.',
@@ -4555,11 +4772,16 @@
       let result;
       try {
         // New roads are only needed when the truck will drive somewhere different.
-        const key = [yard.id, dump.id, ...mine.stops].join();
+        const cans = mine.kind === 'residential';
+        const picked = new Set(mine.stops);
+        const streets = cans ? groups.map((group) => group.id).filter((id) => { const all = groupMembers(id); return all.length && all.every((one) => picked.has(one)); }) : [];
+        // The order of cans is worked out here, so only which ones matters.
+        const keyOf = (home, to, stops, some) => [home, to, ...(cans ? [...stops].sort() : stops), ...[...some].sort()].join();
+        const key = keyOf(yard.id, dump.id, mine.stops, streets);
         const before = mine.route && plans.get(mine.route.plan_id);
-        const same = before && [before.yard_id, before.landfill_id, ...before.stops].join() === key;
+        const same = before && keyOf(before.yard_id, before.landfill_id, before.stops, before.groups) === key;
         if (!same && (!mine.plan || mine.planKey !== key)) {
-          mine.plan = await makePlan(yard, dump, [...mine.stops]);
+          mine.plan = await makePlan(yard, dump, [...mine.stops], { kind: mine.kind, groups: streets });
           mine.planKey = key;
         }
         if (player !== playerId) return;
@@ -4582,6 +4804,8 @@
       }
       if (draft === mine) closeRoute();
       closeCustomer();
+      closeGroupBox();
+      shownRoutes = mine.kind;
       showTab('routes');
       useDumpsterState(result.data);
     });
@@ -5067,7 +5291,7 @@
       document.getElementById('group-pick-row').hidden = editing || !groups.length;
       groupPick.replaceChildren(new Option('New group', ''), ...groups.map((group) => new Option(group.name, group.id)));
       groupName.value = editing ? work.group.name : '';
-      groupRemove.hidden = !editing;
+      groupRemove.hidden = document.getElementById('group-send').hidden = !editing;
       groupRemove.textContent = 'Ungroup';
       groupMessage.textContent = '';
       groupBox.hidden = false;
@@ -5079,6 +5303,12 @@
       groupBox.hidden = true;
       grouped = null;
     }
+    document.getElementById('group-send').addEventListener('click', () => {
+      const { id } = grouped;
+      closeGroupBox();
+      openRoute('now', { kind: 'residential' });
+      pickCans(groupMembers(id));
+    });
     document.getElementById('group-cancel').addEventListener('click', closeGroupBox);
 
     function pickedGroup() {
