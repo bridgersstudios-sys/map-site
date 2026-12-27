@@ -360,7 +360,7 @@
           <input id="pack-name" type="text" maxlength="60" aria-label="Package name" required>
           <button type="submit" class="small">Save name</button>
         </form>
-        <p>Add a PNG for any truck. If you skip one, it uses your picture for the same kind of truck. Side views with a see-through background look best.</p>
+        <p>Add a PNG for any truck. Trucks you skip keep the default picture. Side views with a see-through background look best.</p>
         <ul id="pack-images"></ul>
         <label class="share"><input id="pack-share" type="checkbox"> Share it, so everyone can see and use it</label>
         <button id="pack-delete" type="button" class="plain"></button>
@@ -840,7 +840,7 @@
     // A vehicle's own image comes first, then the icon package in use, then the default drawing.
     function vehiclePicture(vehicle) {
       const pack = account && packInUse();
-      return imagePicture(vehicle.icon_path || (pack && packImage(pack.images, vehicle.type))) || truckPicture(vehicle.type);
+      return imagePicture(vehicle.icon_path || (pack && pack.images[vehicle.type])) || truckPicture(vehicle.type);
     }
 
     function imagePicture(path) {
@@ -866,14 +866,6 @@
       return `Holds ${item.tons} tons, ${item.yards} cubic yards`;
     }
 
-    // A package without a picture for a truck uses the one it has for the same kind, Type 2 first.
-    function packImage(images, type) {
-      if (images[type]) return images[type];
-      const { category } = vehicleType(type) || {};
-      const same = vehicleTypes.filter((item) => item.category === category && images[item.type]);
-      const best = same.find((item) => item.type.endsWith('type_2')) || same[0];
-      return best && images[best.type];
-    }
     const vehicles = new Map(); // building id -> Map of vehicle id -> vehicle
 
     function vehicleName(type) {
@@ -1418,8 +1410,9 @@
     // One picture of each kind of truck.
     function packPictures(images) {
       return VEHICLE_CATEGORIES.map(({ category }) => {
-        const item = vehicleTypes.find((one) => one.category === category && one.type.endsWith('type_2'));
-        return item ? imagePicture(packImage(images, item.type)) || truckPicture(item.type) : '';
+        const kinds = vehicleTypes.filter((one) => one.category === category);
+        const item = kinds.find((one) => images[one.type]) || kinds[0];
+        return item ? imagePicture(images[item.type]) || truckPicture(item.type) : '';
       }).join('');
     }
 
@@ -1466,7 +1459,7 @@
       document.getElementById('view-units').replaceChildren(...vehicleTypes.map((item) => {
         const row = document.createElement('li');
         const name = document.createElement('span');
-        row.innerHTML = imagePicture(packImage(viewing.images, item.type)) || truckPicture(item.type);
+        row.innerHTML = imagePicture(viewing.images[item.type]) || truckPicture(item.type);
         name.textContent = item.name;
         row.append(name);
         return row;
@@ -1506,7 +1499,7 @@
         const row = document.createElement('li');
         const name = document.createElement('span');
         const path = pack.images[item.type];
-        row.innerHTML = imagePicture(packImage(pack.images, item.type)) || truckPicture(item.type);
+        row.innerHTML = imagePicture(pack.images[item.type]) || truckPicture(item.type);
         name.textContent = item.name;
         row.append(name, pictureButton(item, 'tip', '?'), smallButton(path ? 'Change' : 'Add PNG', Boolean(path), () => {
           iconsMessage.textContent = '';
