@@ -2870,8 +2870,11 @@
       const now = serverNow();
       const more = list.length > 1 ? ` ${list.length - 1} more ${list.length === 2 ? 'trip' : 'trips'} after this.` : '';
       if (Date.parse(trip.starts_at) > now) return `Leaves at ${clock(Date.parse(trip.starts_at))}.${more}`;
+      if (Date.parse(trip.arrives_at) > now && tripReach(trip) <= now) {
+        return `${trip.kind === 'deliver' ? 'Setting down' : 'Loading'} the dumpster. Done at ${clock(Date.parse(trip.arrives_at))}.${more}`;
+      }
       if (Date.parse(trip.arrives_at) > now) {
-        return `${trip.kind === 'deliver' ? 'Delivering' : 'Picking up'} a dumpster. Gets there at ${clock(Date.parse(trip.arrives_at))}.${more}`;
+        return `${trip.kind === 'deliver' ? 'Delivering' : 'Picking up'} a dumpster. Gets there at ${clock(tripReach(trip))}.${more}`;
       }
       return `${trip.kind === 'deliver' ? 'Driving back' : 'Bringing a dumpster back'}. In the Yard at ${clock(Date.parse(trip.ends_at))}.${more}`;
     }
@@ -3128,21 +3131,35 @@
     }
     glideTrucks();
 
+    // Seconds that each job takes. The database uses the same ones, in private.stay_seconds, start_trip and step_carts.
+    const STOP_TIMES = { landfill: 1080, dumpster: 180, dropOff: 600, canAlone: 120 };
+
+    // A truck gets to the end of its road first, and then stands there while the work is done.
+    function reachTime(run) {
+      const work = !run.cans ? run.stay : run.leg <= run.cans.length ? run.pace : 0;
+      return Date.parse(run.leg_end) - (work || 0) * 1000;
+    }
+
+    function tripReach(trip) {
+      return Date.parse(trip.arrives_at) - (trip.work || 0) * 1000;
+    }
+
+    function minutes(seconds) {
+      return seconds < 60 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`;
+    }
+
     function moveTrucks() {
       const now = serverNow();
       const out = new Set();
       const drives = trips.map((trip) => {
         const [start, there, end] = [trip.starts_at, trip.arrives_at, trip.ends_at].map(Date.parse);
         const back = now >= there;
-        return { id: trip.vehicle_id, out: now >= start && now < end, road: roads.get(trip.id), back, from: back ? there : start, to: back ? end : there };
+        return { id: trip.vehicle_id, out: now >= start && now < end, road: roads.get(trip.id), back, from: back ? there : start, to: back ? end : tripReach(trip) };
       });
       [...runs, ...cartTrips].forEach((run) => {
         if (!run.leg) return;
         const start = Date.parse(run.leg_start);
-        // The end of the time is spent standing at the stop, while the crew empties the can.
-        const working = run.pace && plans.has(run.plan_id) && (run.leg === 'main' || (run.leg === 'back' && run.stop < plans.get(run.plan_id).stops.length));
-        const end = Date.parse(run.leg_end) - (working ? run.pace * 1000 : 0);
-        drives.push({ id: run.vehicle_id, out: true, road: run.cans ? cartRoad(run) : runRoad(run), back: false, from: start, to: end });
+        drives.push({ id: run.vehicle_id, out: true, road: run.cans ? cartRoad(run) : runRoad(run), back: false, from: start, to: reachTime(run) });
       });
       drives.forEach((drive) => {
         const { id, out: driving, road, back } = drive;
@@ -3192,10 +3209,10 @@
         updateFills();
       }
       // Something was due since the last answer, such as a truck arriving or a fine.
-      const times = trips.flatMap((trip) => [trip.starts_at, trip.arrives_at, trip.ends_at]).map((time) => Date.parse(time));
+      const times = trips.flatMap((trip) => [Date.parse(trip.starts_at), tripReach(trip), Date.parse(trip.arrives_at), Date.parse(trip.ends_at)]);
       dumpsters.forEach((one) => { if (one.full_at && !one.fined) times.push(Date.parse(one.full_at) + FINE_AFTER); });
       cartTrips.forEach((trip) => times.push(Date.parse(trip.leg_end || trip.starts_at)));
-      runs.forEach((run) => times.push(Date.parse(run.leg_end || run.starts_at)));
+      runs.forEach((run) => { times.push(Date.parse(run.leg_end || run.starts_at)); if (run.leg && run.stay > 60) times.push(reachTime(run)); });
       routes.forEach((route) => times.push(Date.parse(route.next_run_at)));
       const due = times.some((time) => time > stateTime && time <= now);
       if (due && Date.now() > nextTry) loadDumpsters();
@@ -3367,8 +3384,11 @@
       const trip = tripOf(dumpster);
       if (!trip || dumpster.status === 'customer') return '';
       const waiting = Date.parse(trip.starts_at) > serverNow();
-      if (dumpster.status === 'to_customer') return waiting ? `Truck leaves ${clock(Date.parse(trip.starts_at))}` : `Arrives ${clock(Date.parse(trip.arrives_at))}`;
-      return dumpster.customer_id ? `Pickup ${clock(Date.parse(trip.arrives_at))}` : `Back ${clock(Date.parse(trip.ends_at))}`;
+      const there = tripReach(trip) <= serverNow();
+      if (dumpster.status === 'to_customer') {
+        return waiting ? `Truck leaves ${clock(Date.parse(trip.starts_at))}` : there ? `In place ${clock(Date.parse(trip.arrives_at))}` : `Arrives ${clock(tripReach(trip))}`;
+      }
+      return dumpster.customer_id ? there ? `Loaded ${clock(Date.parse(trip.arrives_at))}` : `Pickup ${clock(tripReach(trip))}` : `Back ${clock(Date.parse(trip.ends_at))}`;
     }
 
     function drawCustomers() {
@@ -3702,7 +3722,7 @@
       if (order !== mine || orderTruck.value !== vehicle.id) return;
       if (road) {
         const leaves = Math.max(serverNow(), ...truckTrips(vehicle.id).map((trip) => Date.parse(trip.ends_at)));
-        text = `${(road.meters / 1609.34).toFixed(1)} miles, ${howLong(road.seconds)} each way. Gets there around ${clock(leaves + road.seconds * 1000)} and back around ${clock(leaves + road.seconds * 2000)}.`;
+        text = `${(road.meters / 1609.34).toFixed(1)} miles, ${howLong(road.seconds)} each way. Gets there around ${clock(leaves + road.seconds * 1000)}, takes ${minutes(STOP_TIMES.dropOff)} to ${mine.kind === 'deliver' ? 'set the dumpster down' : 'load the dumpster'}, and is back around ${clock(leaves + (road.seconds * 2 + STOP_TIMES.dropOff) * 1000)}.`;
         if (mine.kind === 'retrieve') text += ` If ${home.name} has no room when it gets back, the dumpster is sold for ${formatMoney(Math.floor(mine.dumpster.paid / 2))}.`;
       }
       orderInfo.textContent = text;
@@ -4182,24 +4202,28 @@
       const plan = plans.get(run.plan_id);
       if (!plan) return '';
       if (!run.leg) return runsOf(run.vehicle_id)[0] === run ? 'About to leave' : 'Leaves when the truck is back';
-      const at = clock(Date.parse(run.leg_end));
-      if (run.leg === 'out') return `Going to the landfill. Gets there at ${at}.`;
+      const at = clock(reachTime(run));
+      const done = clock(Date.parse(run.leg_end));
+      const there = run.stay > 0 && reachTime(run) <= serverNow();
+      if (run.leg === 'out') return there ? `Unloading at the landfill. Done at ${done}.` : `Going to the landfill. Gets there at ${at}.`;
       if (run.stop >= plan.stops.length) return `Driving home. In the Yard at ${at}.`;
-      if (plan.kind === 'residential') return `Can ${run.stop + 1} of ${plan.stops.length}: ${stopName(plan.stops[run.stop])}. Emptied at ${at}.`;
+      if (plan.kind === 'residential') return `Can ${run.stop + 1} of ${plan.stops.length}: ${stopName(plan.stops[run.stop])}. Emptied at ${done}.`;
+      if (there) return `Emptying ${run.stay > STOP_TIMES.dumpster ? 'the dumpsters' : 'the dumpster'} at ${stopName(plan.stops[run.stop])}. Done at ${done}.`;
       return `Going to ${stopName(plan.stops[run.stop])}. Gets there at ${at}.`;
     }
 
     // Leaves out any extra landfill trips, since those depend on how full everything is.
     function homeTime(run) {
-      const { seconds, stops } = plans.get(run.plan_id);
+      const { seconds, stops, kind } = plans.get(run.plan_id);
+      const work = (i) => (kind === 'residential' ? run.pace : STOP_TIMES.dumpster * dumpstersAt(stops[i]).filter((one) => one.filling_since).length);
       const last = stops.length - 1;
       const next = run.stop + (run.leg === 'main' || run.leg === 'back' ? 1 : 0);
-      let left = run.leg === 'out' ? seconds.back[run.stop - 1] + (run.stop <= last ? run.pace : 0) : 0;
+      let left = run.leg === 'out' ? seconds.back[run.stop - 1] + (run.stop <= last ? work(run.stop) : 0) : 0;
       if (run.leg === 'back' && run.stop > last) return Date.parse(run.leg_end);
       if (run.leg !== 'out' || run.stop <= last) {
         const from = run.leg === 'out' ? run.stop + 1 : next;
-        for (let i = from; i <= last; i += 1) left += seconds.main[i] + run.pace;
-        left += seconds.out[last] + seconds.back[last];
+        for (let i = from; i <= last; i += 1) left += seconds.main[i] + work(i);
+        left += seconds.out[last] + STOP_TIMES.landfill + seconds.back[last];
       }
       return Date.parse(run.leg_end) + left * 1000;
     }
@@ -4764,7 +4788,7 @@
       document.getElementById('route-info').textContent = !vehicle ? (draft.mode === 'now' ? `You need a ${cans ? 'rear' : 'front'} loader with its crew.` : `You need a ${cans ? 'rear' : 'front'} loader first. Buy one in a Yard's vehicle market.`)
         : !routeDump.value ? 'You need a landfill first, so the truck has somewhere to unload.'
         : trip ? tripText(trip, vehicle, fresh, lbs)
-        : draft.stops.length ? `About ${lbs < 2000 ? tons(lbs) + ' lbs' : tons(lbs / 2000) + (tons(lbs / 2000) === '1' ? ' ton' : ' tons')} there right now. This truck holds ${tons(truckRoom(vehicle) / 2000)} tons, goes to the landfill when it's full, and unloads there before it goes home.` + (cans ? ` The best order is worked out for you. ${crewText(vehicle)}` : '') : cans ? 'Pick at least one can or group.' : 'Pick at least one stop.';
+        : draft.stops.length ? `About ${lbs < 2000 ? tons(lbs) + ' lbs' : tons(lbs / 2000) + (tons(lbs / 2000) === '1' ? ' ton' : ' tons')} there right now. This truck holds ${tons(truckRoom(vehicle) / 2000)} tons, goes to the landfill when it's full, and unloads there before it goes home. Unloading takes ${minutes(STOP_TIMES.landfill)}${cans ? '' : `, and each dumpster takes ${minutes(STOP_TIMES.dumpster)}`}.` + (cans ? ` The best order is worked out for you. ${crewText(vehicle)}` : '') : cans ? 'Pick at least one can or group.' : 'Pick at least one stop.';
       routeSave.textContent = draft.busy ? (cans ? 'Planning the best route...' : 'Finding the way...') : trip ? 'Add to its trip' : draft.mode === 'now' ? 'Send the truck' : 'Save route';
       routeSave.disabled = draft.busy || !vehicle || !routeDump.value || !fresh.length;
       routeDelete.textContent = draft.asked ? 'Click again to delete this route' : 'Delete route';
@@ -4994,9 +5018,10 @@
       return found[i];
     }
 
-    // When a cart truck reaches a stop, or home for one more than the last stop.
+    // When a cart truck is done at a stop, or home for one more than the last stop.
     function cartTime(trip, leg) {
-      return Date.parse(trip.leg_end) + trip.seconds.slice(trip.leg, leg).reduce((sum, one) => sum + one, 0) * 1000;
+      const stops = Math.min(leg, trip.cans.length) - Math.min(trip.leg, trip.cans.length); // Still to come after this one.
+      return Date.parse(trip.leg_end) + (trip.seconds.slice(trip.leg, leg).reduce((sum, one) => sum + one, 0) + stops * trip.pace) * 1000;
     }
 
     function cartsOf(vehicleId) {
@@ -5279,8 +5304,10 @@
           const legs = await findLegs([yard, ...order, yard]);
           if (cart !== mine || cartTruck.value !== vehicle.id) return;
           mine.trip = { order, seconds: legs.map((leg) => leg.seconds), roads: legs.map((leg) => leg.road) };
-          const total = mine.trip.seconds.reduce((sum, one) => sum + one, 0);
+          const alone = crewSize(vehicle) < 2;
+          const total = mine.trip.seconds.reduce((sum, one) => sum + one, 0) + (alone ? order.length * STOP_TIMES.canAlone : 0);
           mine.info = `${howLong(total)} for the whole trip` + (cartsOf(vehicle.id).length ? ', after the trips it already has.' : `. Back around ${clock(serverNow() + total * 1000)}.`);
+          if (alone) mine.info += ` The driver is alone, so each can takes ${minutes(STOP_TIMES.canAlone)}. With a second person it's done on the go.`;
           if (mine.kind === 'retrieve') mine.info += ` If ${yard.name} has no room when it gets back, the can is sold for ${formatMoney(Math.floor(dumpstersAt(mine.homes[0].id)[0].paid / 2))}.`;
         } catch (error) {
           console.error(error);
