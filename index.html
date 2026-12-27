@@ -74,6 +74,10 @@
     #starter-bar span, #deliver-note span, #pick-note span, #cans-note span, #group-note span { flex: 1; }
     #buildings .top input { padding: 6px 10px; font-size: 14px; }
     #build[aria-pressed="true"] { background: var(--green-dark); border-color: var(--green-dark); }
+    #buildings.no-filters [id$="filters"] { display: none; }
+    #buildings .top #filter-arrow { flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-left: auto; padding: 0; }
+    #buildings #filter-arrow:not(.on) { background: var(--surface); color: var(--accent); }
+    #buildings #filter-arrow svg { width: 18px; height: 18px; }
     #filters, #customer-filters, #route-filters, #home-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
     #filters button, #customer-filters button, #route-filters button, #home-filters button { padding: 4px 14px; border-radius: 999px; }
     #filters button[aria-pressed="false"], #customer-filters button[aria-pressed="false"], #route-filters button[aria-pressed="false"], #home-filters button[aria-pressed="false"], #buildings .details, #buildings li .plain { background: var(--surface); color: var(--accent); }
@@ -848,6 +852,7 @@
       <button id="remove-cans" type="button" hidden>Remove cans</button>
       <button id="build" type="button" aria-pressed="false">New building</button>
       <input id="building-search" type="search" placeholder="Search" aria-label="Search your buildings">
+      <button id="filter-arrow" type="button" class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path/></svg></button>
     </div>
     <div id="filters" role="group" aria-label="Filter by type"></div>
     <div id="customer-filters" role="group" aria-label="Filter the list" hidden>
@@ -1701,8 +1706,15 @@
       ready.classList.toggle('not', !vehicle.loaner && !canGo(vehicle));
       if (vehicle.loaner) document.getElementById('vehicle-about').textContent = 'This truck isn\'t yours, so you can\'t control it. It drops off what you got for free and then leaves for good.';
       const load = document.getElementById('vehicle-load');
-      load.hidden = !kind || !kind.tons;
-      if (!load.hidden) {
+      const carries = kind && kind.category === 'cart_delivery';
+      load.hidden = !kind || !(kind.tons || carries);
+      if (carries) {
+        const count = cansAboard(cartsOf(vehicle.id).find((trip) => trip.leg));
+        const bar = fillBar({ filled: count, capacity: CANS_PER_TRIP });
+        const text = document.createElement('span');
+        text.textContent = `${count} of ${CANS_PER_TRIP} cans on the truck`;
+        load.replaceChildren(bar, text);
+      } else if (!load.hidden) {
         const [run] = runsOf(vehicle.id);
         const lbs = run ? run.load_lbs : 0;
         const bar = fillBar({ filled: Math.min(lbs, truckRoom(vehicle)), capacity: truckRoom(vehicle) });
@@ -2473,6 +2485,7 @@
           ownedList.append(empty);
         }
       });
+      requestAnimationFrame(refreshFilterArrow);
     }
 
     const openYards = new Set(); // Yards whose vehicles are shown in the list.
@@ -3393,7 +3406,13 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       groups = state.groups;
       groupNames = new Map(groups.map((group) => [group.id, group.name]));
       piles = null;
-      cartTrips = state.cart_trips;
+      // Each stop of a can trip has its own job, 'drop' or 'pick', and its own home.
+      cartTrips = state.cart_trips.map((trip) => ({
+        ...trip,
+        returning: trip.returning || [],
+        acts: trip.acts || trip.cans.map(() => (trip.kind === 'deliver' ? 'drop' : 'pick')),
+        homes: trip.homes || trip.cans.map((id) => (dumpsters.find((one) => one.id === id) || {}).customer_id)
+      }));
       classes = state.classes || [];
       loaners.clear();
       (state.loaners || []).forEach((one) => loaners.set(one.id, one));
@@ -3405,6 +3424,10 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       employees.forEach((person) => { if (state.skills && state.skills[person.id]) person.skills = state.skills[person.id]; });
       tasks = (state.tasks || []).map((task) => ({ ...task, homes: task.homes.filter((id) => state.customers.some((one) => one.id === id)) })).filter((task) => task.homes.length);
       waitingHomes = new Map(tasks.filter((task) => task.kind === 'deliver').flatMap((task) => task.homes.map((id) => [id, task])));
+      // Homes that get a can the truck still has to pick up somewhere else.
+      cartTrips.forEach((trip) => trip.homes.forEach((id, i) => {
+        if (trip.leg && i >= trip.leg - 1 && trip.acts[i] === 'drop' && !boxesAt.has(id)) waitingHomes.set(id, { size: 0, trip, stop: i + 1 });
+      }));
       for (const id of cartRoads.keys()) if (!cartTrips.some((one) => one.id === id)) cartRoads.delete(id);
       dumpstersReady = true;
       const ids = new Set(state.customers.map((one) => one.id));
@@ -3986,10 +4009,10 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         return row;
       }));
       if (cans) {
-        cartTrips.filter((trip) => trip.kind === 'retrieve' && trip.yard_id === building.id && trip.leg > 1).forEach((trip) => {
+        cartTrips.filter((trip) => trip.yard_id === building.id && trip.returning.length).forEach((trip) => {
           const row = document.createElement('li');
           const text = document.createElement('span');
-          const count = trip.leg - 1;
+          const count = trip.returning.length;
           text.className = 'note';
           text.textContent = `${count} on a truck, back ${clock(cartTime(trip, trip.cans.length + 1))}`;
           row.append(text);
@@ -4026,6 +4049,28 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       showTab(tab);
       foldPanel(away);
     });
+    // The arrow next to the search folds the filters away, on every tab. This browser remembers it.
+    const filterArrow = document.getElementById('filter-arrow');
+    let filtersOpen = true;
+    try { filtersOpen = localStorage.getItem('map-site.filters') !== 'no'; } catch (error) { console.error(error); }
+
+    function refreshFilterArrow() {
+      const bar = [filterBar, customerFilters, homeFilters, routeFilters].find((one) => !one.hidden);
+      const chosen = bar && [...bar.children].find((button) => button.getAttribute('aria-pressed') === 'true');
+      const filtered = !filtersOpen && chosen && chosen !== bar.children[0];
+      buildingsPanel.classList.toggle('no-filters', !filtersOpen);
+      filterArrow.classList.toggle('on', Boolean(filtered)); // Filled, so a hidden filter doesn't make things look lost.
+      filterArrow.querySelector('path').setAttribute('d', filtersOpen ? 'M5 15l7-7 7 7' : 'M5 9l7 7 7-7');
+      filterArrow.title = filtersOpen ? 'Hide filters' : `Show filters${filtered ? ` (now: ${chosen.textContent})` : ''}`;
+      filterArrow.setAttribute('aria-label', filterArrow.title);
+      filterArrow.setAttribute('aria-expanded', String(filtersOpen));
+    }
+    filterArrow.addEventListener('click', () => {
+      filtersOpen = !filtersOpen;
+      try { localStorage.setItem('map-site.filters', filtersOpen ? 'yes' : 'no'); } catch (error) { console.error(error); }
+      refreshFilterArrow();
+    });
+
     function showTab(tab) {
       panelTab = tab;
       sellAsked = null;
@@ -4105,7 +4150,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       customerMessage.textContent = '';
       refreshCustomer();
       try {
-        const trip = cartTrips.find((one) => one.cans.includes(can.id));
+        const trip = cartTrips.find((one) => one.cans.some((id, i) => id === can.id && one.acts[i] === 'drop'));
         await takeOffTrip(trip && trip.id, [can.id]);
         if (player === playerId && openCustomer === home) closeCustomer();
       } catch (error) {
@@ -4156,7 +4201,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       if (waitingHomes.has(customer.id)) {
         const row = document.createElement('li');
         const text = document.createElement('span');
-        text.textContent = `A ${dumpsterSize(waitingHomes.get(customer.id).size).name} is waiting for a truck.`;
+        const { size, trip, stop } = waitingHomes.get(customer.id);
+        text.textContent = trip ? `A truck picks up a trash can nearby and brings it here around ${clock(cartTime(trip, stop))}.` : `A ${dumpsterSize(size).name} is waiting for a truck.`;
         row.append(text, smallButton('Open Tasks', true, () => { closeCustomer(); foldPanel(false); showTab('tasks'); }));
         document.getElementById('customer-dumpsters').append(row);
       }
@@ -5629,6 +5675,13 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       return (trip.leg ? cartTime(trip, trip.cans.length + 1) : serverNow() + whole(trip)) + rest.reduce((sum, one) => sum + whole(one), 0);
     }
 
+    // How many cans are on the truck now: the ones for homes that are left, and the ones going to the Yard.
+    function cansAboard(trip) {
+      if (!trip || !trip.leg) return 0;
+      const picks = trip.cans.filter((id, i) => i >= trip.leg - 1 && trip.acts[i] === 'pick');
+      return trip.returning.length + trip.cans.filter((id, i) => i >= trip.leg - 1 && trip.acts[i] === 'drop' && !picks.includes(id)).length;
+    }
+
     function cartNote(vehicleId) {
       const [trip, ...rest] = cartsOf(vehicleId);
       if (!trip) return '';
@@ -5639,17 +5692,19 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       if (!trip.leg) return 'About to leave.';
       const count = trip.cans.length;
       const home = `In the Yard at ${clock(cartTime(trip, count + 1))}.`;
-      if (trip.leg > count) return `Driving back${(trip.returning || []).length ? ` with ${countCans(trip.returning.length)}` : ''}. ${home}`;
-      return `${trip.kind === 'deliver' ? 'Delivering' : 'Picking up'} trash cans, stop ${trip.leg} of ${count}. ${home}`;
+      if (trip.leg > count) return `Driving back${trip.returning.length ? ` with ${countCans(trip.returning.length)}` : ''}. ${home}`;
+      return `${trip.acts[trip.leg - 1] === 'drop' ? 'Delivering' : 'Picking up'} trash cans, stop ${trip.leg} of ${count}. ${home}`;
     }
 
     function canNote(can) {
-      const trip = cartTrips.find((one) => one.cans.includes(can.id) || (one.returning || []).includes(can.id));
-      if (!trip || can.status === 'customer') return '';
-      if (!trip.leg) return 'Waiting for truck';
-      const stop = trip.cans.indexOf(can.id) + 1;
-      if (can.status === 'to_yard' && !can.customer_id) return `Back ${clock(cartTime(trip, trip.cans.length + 1))}`;
-      return `${can.status === 'to_customer' ? 'Arrives' : 'Pickup'} ${clock(cartTime(trip, stop))}`;
+      if (can.status === 'customer') return '';
+      const act = can.status === 'to_customer' ? 'drop' : 'pick';
+      for (const trip of cartTrips) {
+        if (trip.returning.includes(can.id)) return `Back ${clock(cartTime(trip, trip.cans.length + 1))}`;
+        const i = trip.cans.findIndex((id, at) => id === can.id && trip.acts[at] === act);
+        if (i >= 0) return !trip.leg ? 'Waiting for truck' : `${act === 'drop' ? 'Arrives' : 'Pickup'} ${clock(cartTime(trip, i + 1))}`;
+      }
+      return '';
     }
 
     // ---- The list ----
@@ -5673,7 +5728,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       button.addEventListener('click', () => showCustomerDetails(customer.id));
       row.append(button);
       if (can && can.filling_since) row.append(dumpsterBar(can), fillText(can, 'short'));
-      const note = can ? canNote(can) : waitingHomes.has(customer.id) ? 'Waiting for a truck' : '';
+      const note = can ? canNote(can) : waitingHomes.has(customer.id) ? (waitingHomes.get(customer.id).trip ? `Arrives ${clock(cartTime(waitingHomes.get(customer.id).trip, waitingHomes.get(customer.id).stop))}` : 'Waiting for a truck') : '';
       if (note) {
         const text = document.createElement('span');
         text.className = 'note';
@@ -5895,7 +5950,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const trucks = cart.starter ? [cart.vehicle] : [...vehicles.values()].flatMap((parked) => [...parked.values()])
         .filter((one) => (vehicleType(one.type) || {}).category === 'cart_delivery' && canGo(one) && buildings.has(one.building_id) && (!cart.yard || one.building_id === cart.yard))
         .sort((a, b) => cartsOf(a.id).length - cartsOf(b.id).length);
-      cartTruck.replaceChildren(...trucks.map((one) => new Option(`${vehicleLabel(one)}, ${buildings.get(one.building_id).building.name} (${cartsOf(one.id).length ? 'out, goes after' : 'ready'})`, one.id)));
+      cartTruck.replaceChildren(...trucks.map((one) => new Option(`${vehicleLabel(one)}, ${buildings.get(one.building_id).building.name} (${cartsOf(one.id).length ? 'out' : 'ready'})`, one.id)));
       cartBox.hidden = false;
       planCart();
       document.getElementById('cart-cancel').focus();
@@ -5911,6 +5966,120 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       return dumpsters.filter((one) => one.yard_id === yardId && one.status === 'yard' && !one.size).length;
     }
 
+    function truckNow(vehicleId) {
+      const marker = truckMarkers.get(vehicleId);
+      if (!marker) throw new Error('No truck on the map yet');
+      const { lat, lng } = L.latLng(marker.drive ? truckSpot(marker.drive, serverNow()).spot : marker.getLatLng());
+      return { lat, lng };
+    }
+
+    const NEARBY = 8000; // Meters, about 5 miles.
+
+    // Puts pickups or drops on the trip a truck is on now, so it doesn't have to go home first. Null when they don't fit.
+    // Picked up cans also go to nearby homes that wait for one. A truck at its Yard only gets a plan when there are such homes.
+    function joinPlan(vehicle, picks, drops = []) {
+      const yard = buildings.get(vehicle.building_id).building;
+      const list = cartsOf(vehicle.id);
+      const old = list.find((trip) => trip.leg);
+      if (!old && list.length) return null;
+      const kept = Boolean(old) && old.leg <= old.cans.length; // It goes on to the stop it's driving to.
+      const start = !old ? yard : kept ? (customers.get(old.homes[old.leg - 1]) || {}).customer : truckNow(vehicle.id);
+      if (!start) return null;
+      const rest = kept ? old.cans.map((can, i) => ({ can, act: old.acts[i], home: old.homes[i] })).slice(old.leg - 1) : [];
+      if (rest.some((stop) => !customers.has(stop.home))) return null;
+      const spare = (can) => !rest.some((stop) => stop.can === can && stop.act === 'drop');
+      let load = cansAboard(old);
+      let free = old ? old.returning.length : 0; // On board, and not meant for a home.
+      const waitFor = new Set(rest.filter((stop) => stop.act === 'pick').map((stop) => stop.can)); // Still to be picked up.
+      const visit = (stop) => {
+        load += stop.act === 'pick' ? 1 : -1;
+        if (stop.act === 'pick') { waitFor.delete(stop.can); if (!stop.can || spare(stop.can)) free += 1; } else if (!stop.can) free -= 1;
+      };
+      if (kept) visit(rest.shift());
+      const todo = [
+        ...rest.map((stop) => ({ ...stop, at: customers.get(stop.home).customer })),
+        ...picks.map((home) => ({ act: 'pick', home, at: customers.get(home).customer })),
+        ...drops.map((home) => ({ act: 'drop', home: home.id, at: home }))
+      ];
+      const cans = free + todo.filter((stop) => stop.act === 'pick' && (!stop.can || spare(stop.can))).length - drops.length;
+      if (cans < 0) return null;
+      // Homes that wait in the Tasks tab, or for a truck that hasn't left yet.
+      const near = [start, ...picks.map((id) => customers.get(id).customer)];
+      const waiting = !cans || drops.length ? [] : [...new Set([
+        ...tasks.filter((task) => task.kind === 'deliver' && !task.size).flatMap((task) => task.homes),
+        ...cartTrips.filter((trip) => !trip.leg && trip.kind === 'deliver').flatMap((trip) => trip.homes)
+      ])].filter((id) => customers.has(id)).map((id) => ({ id, far: Math.min(...near.map((spot) => apart(spot, customers.get(id).customer))) }))
+        .filter((one) => one.far <= NEARBY).sort((a, b) => a.far - b.far).slice(0, cans);
+      if (!old && !waiting.length) return null;
+      todo.push(...waiting.map(({ id }) => ({ act: 'drop', home: id, at: customers.get(id).customer })));
+      if (todo.some((stop) => apart(stop.at, yard) > 160934)) return null;
+      // Always goes to the closest stop that's possible with what's on board.
+      const stops = [];
+      for (let from = start; todo.length; from = stops[stops.length - 1].at) {
+        const able = todo.filter((stop) => (stop.act === 'pick' ? load < CANS_PER_TRIP : stop.can ? !waitFor.has(stop.can) : free > 0));
+        if (!able.length) return null;
+        const next = able.sort((a, b) => apart(a.at, from) - apart(b.at, from))[0];
+        todo.splice(todo.indexOf(next), 1);
+        visit(next);
+        stops.push(next);
+      }
+      // Trips that lose a stop to this one get new roads too.
+      const taken = new Set(waiting.map(({ id }) => id));
+      const changed = cartTrips.filter((trip) => !trip.leg && trip.homes.some((id) => taken.has(id)))
+        .map((trip) => ({ id: trip.id, yard: buildings.get(trip.yard_id).building, homes: trip.homes.filter((id) => !taken.has(id)) })).filter((one) => one.homes.length);
+      return { vehicle, yard, old, kept, start, stops, given: waiting.length, changed };
+    }
+
+    async function joinRoads(plan) {
+      const legs = await findLegs([plan.start, ...plan.stops.map((stop) => stop.at), plan.yard]);
+      return { ...plan, seconds: legs.map((leg) => leg.seconds), roads: legs.map((leg) => leg.road) };
+    }
+
+    // Sends it. The truck keeps moving meanwhile, so everything is planned again from where it is, and a second time if it reached a stop.
+    async function joinTrip(vehicle, picks, drops) {
+      const player = playerId;
+      const id = crypto.randomUUID();
+      for (let attempt = 0; ; attempt += 1) {
+        const draftPlan = joinPlan(vehicle, picks, drops);
+        if (!draftPlan) return false;
+        const plan = await joinRoads(draftPlan);
+        const fixes = [];
+        for (const { id: trip, yard, homes } of plan.changed) {
+          const legs = await findLegs([yard, ...homes.map((one) => customers.get(one).customer), yard]);
+          fixes.push({ id: trip, seconds: legs.map((leg) => leg.seconds), roads: legs.map((leg) => leg.road) });
+        }
+        if (player !== playerId) return true;
+        const { data, error } = await db.rpc('drive_carts', {
+          trip_id: id, truck_id: vehicle.id, old_id: plan.old ? plan.old.id : null, seen: plan.old ? plan.old.leg : null,
+          spot: plan.old && !plan.kept ? { lat: plan.start.lat, lng: plan.start.lng } : null,
+          stops: plan.stops.map(({ act, home, can, at }) => ({ act, home, ...(can ? { can } : {}), ...(act === 'drop' && !customers.has(home) ? { address: at.address, lat: at.lat, lng: at.lng } : {}) })),
+          legs: plan.seconds, leg_roads: plan.roads, fixes
+        });
+        if (player !== playerId) return true;
+        if (!error) {
+          fixes.forEach((one) => cartRoads.delete(one.id)); // They changed, so get them again.
+          useDumpsterState(data);
+          return true;
+        }
+        if (attempt || error.message !== 'Truck moved on') throw error;
+        const fresh = await db.rpc('dumpster_state');
+        if (player !== playerId) return true;
+        if (fresh.error) throw fresh.error;
+        useDumpsterState(fresh.data);
+      }
+    }
+
+    function joinText({ old, kept, stops, seconds, given, vehicle }, kind) {
+      const pace = old ? old.pace : crewSize(vehicle) < 2 ? STOP_TIMES.canAlone : 0;
+      const ends = (kept ? Date.parse(old.leg_end) : serverNow()) + (seconds.reduce((sum, one) => sum + one, 0) + stops.length * pace) * 1000;
+      return [
+        !old ? '' : kind === 'deliver' ? `This truck is out with spare cans on board, so it ${kept ? 'uses those on the same trip' : 'turns around and uses those'}.`
+          : kept ? 'This truck is out and has room, so it does this on the same trip.' : 'This truck is on its way back and has room, so it turns around for this.',
+        given ? `It then drops ${given === 1 ? 'a can' : `${given} cans`} at ${given === 1 ? 'a home' : 'homes'} nearby that ${given === 1 ? 'is' : 'are'} waiting for one.` : '',
+        `Back in the Yard around ${clock(ends)}.`
+      ].filter(Boolean).join(' ');
+    }
+
     async function planCart() {
       const mine = cart;
       mine.trip = null;
@@ -5918,6 +6087,23 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       refreshCart();
       const vehicle = mine.vehicle || findVehicle(cartTruck.value);
       const yard = vehicle && buildings.get(vehicle.building_id).building;
+      mine.join = false;
+      if (vehicle && !mine.starter) {
+        try {
+          const plan = joinPlan(vehicle, mine.kind === 'retrieve' ? mine.homes.map(({ id }) => id) : [], mine.kind === 'deliver' ? mine.homes : []);
+          if (plan) {
+            const ready = await joinRoads(plan);
+            if (cart !== mine || cartTruck.value !== vehicle.id) return;
+            mine.join = true;
+            mine.info = joinText(ready, mine.kind);
+            refreshCart();
+            return;
+          }
+        } catch (error) {
+          console.error(error); // Then it's sent as a trip of its own.
+          if (cart !== mine || cartTruck.value !== vehicle.id) return;
+        }
+      }
       if (!vehicle) {
         mine.info = mine.kind === 'deliver' ? 'This Yard needs a Cart Delivery Truck with a driver.' : 'You need a Cart Delivery Truck with a driver.';
       } else if (mine.homes.some((home) => apart(home, yard) > 160934)) {
@@ -5960,7 +6146,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       if (!cart) return;
       const waiting = cart.homes.filter((home) => !home.address).length;
       cartInfo.textContent = cart.info + (waiting ? ` Looking up ${waiting} ${waiting === 1 ? 'address' : 'addresses'}...` : '');
-      cartSend.disabled = !cart.trip || cart.sending || waiting > 0;
+      cartSend.disabled = !(cart.trip || cart.join) || cart.sending || waiting > 0;
       cartTruck.disabled = cart.sending || Boolean(cart.starter);
     }
 
@@ -5983,11 +6169,27 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     cartSend.addEventListener('click', async () => {
       const mine = cart;
       const player = playerId;
-      const { order, seconds, roads: legRoads } = mine.trip;
       const truck = cartTruck.value;
       mine.sending = true;
       cartMessage.textContent = '';
       refreshCart();
+      if (mine.join) {
+        try {
+          const done = await joinTrip(findVehicle(truck), mine.kind === 'retrieve' ? mine.homes.map(({ id }) => id) : [], mine.kind === 'deliver' ? mine.homes : []);
+          if (player !== playerId) return;
+          mine.sending = false;
+          if (cart !== mine) return;
+          if (done) closeCart(); else planCart(); // It got home or filled up meanwhile.
+        } catch (error) {
+          console.error(error);
+          mine.sending = false;
+          if (cart !== mine) return;
+          cartMessage.textContent = CART_PROBLEMS[error.message] || 'Could not send the truck. Try again.';
+          refreshCart();
+        }
+        return;
+      }
+      const { order, seconds, roads: legRoads } = mine.trip;
       const { data, error } = mine.kind === 'deliver'
         ? await db.rpc(mine.starter ? 'starter_cans' : 'send_cans', { trip_id: mine.id, truck_id: truck, homes: order.map(({ id, address, lat, lng }) => ({ id, address, lat, lng })), legs: seconds, leg_roads: legRoads })
         : await db.rpc('retrieve_cans', { trip_id: mine.id, truck_id: truck, can_ids: order.map(({ id }) => dumpstersAt(id)[0].id), legs: seconds, leg_roads: legRoads });
@@ -6076,7 +6278,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     // Cans at a home get picked up. Cans that are still on their way are taken off that delivery.
     function removable(homeId) {
-      return waitingHomes.has(homeId) || dumpstersAt(homeId).some((one) => !one.size && (one.status === 'customer' || one.status === 'to_customer'));
+      return (waitingHomes.has(homeId) && !waitingHomes.get(homeId).trip) || dumpstersAt(homeId).some((one) => !one.size && (one.status === 'customer' || one.status === 'to_customer'));
     }
 
     document.getElementById('remove-cans').addEventListener('click', () => {
@@ -6128,7 +6330,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const trucks = [...vehicles.values()].flatMap((parked) => [...parked.values()])
         .filter((one) => (vehicleType(one.type) || {}).category === 'cart_delivery' && canGo(one) && buildings.has(one.building_id))
         .sort((a, b) => cartsOf(a.id).length - cartsOf(b.id).length);
-      removeTruck.replaceChildren(...trucks.map((one) => new Option(`${vehicleLabel(one)}, ${buildings.get(one.building_id).building.name} (${cartsOf(one.id).length ? 'out, goes after' : 'ready'})`, one.id)));
+      removeTruck.replaceChildren(...trucks.map((one) => new Option(`${vehicleLabel(one)}, ${buildings.get(one.building_id).building.name} (${cartsOf(one.id).length ? 'out' : 'ready'})`, one.id)));
       removeBox.hidden = false;
       refreshRemove();
       document.getElementById('remove-back').focus();
@@ -6148,7 +6350,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       cancelLine.textContent = `${countCans(cancels)} ${cancels === 1 ? 'isn\'t' : 'aren\'t'} delivered yet, so ${cancels === 1 ? 'that delivery gets' : 'those deliveries get'} cancelled.`;
       const truck = findVehicle(removeTruck.value);
       document.getElementById('remove-info').textContent = !pickups ? '' : !truck ? 'You need a Cart Delivery Truck with a driver to pick up cans.'
-        : `${trips === 1 ? 'One trip' : `${trips} trips, up to ${CANS_PER_TRIP} cans each`}${cartsOf(truck.id).length ? ', after the trips it already has' : ''}. Cans that don't fit in the Yard are sold for half price.`;
+        : `${trips === 1 ? 'One trip' : `${trips} trips, up to ${CANS_PER_TRIP} cans each`}${cartsOf(truck.id).length ? '. The truck is out, so it takes as many as it has room for on the trip it\'s on' : ''}. Cans that don't fit in the Yard are sold for half price.`;
       removeYes.textContent = removing.busy || 'Yes, remove them';
       removeYes.disabled = Boolean(removing.busy) || !picked.length || (pickups > 0 && !truck);
       removeTruck.disabled = document.getElementById('remove-back').disabled = Boolean(removing.busy);
@@ -6175,21 +6377,19 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         const off = trip ? canIds.filter((id) => trip.cans.includes(id) && dumpsters.some((one) => one.id === id && one.status === 'to_customer')) : [];
         if (!off.length) throw new Error('Just delivered');
         const count = trip.cans.length;
-        const homeOf = (id) => customers.get(dumpsters.find((one) => one.id === id).customer_id).customer;
-        const keep = !trip.leg ? 0 : trip.leg > count ? count : off.includes(trip.cans[trip.leg - 1]) ? trip.leg - 1 : trip.leg;
-        const left = trip.cans.slice(keep).filter((id) => !off.includes(id));
+        const homeAt = (i) => customers.get(trip.homes[i]).customer;
+        const keep = !trip.leg ? 0 : trip.leg > count ? count : off.includes(trip.cans[trip.leg - 1]) && trip.acts[trip.leg - 1] === 'drop' ? trip.leg - 1 : trip.leg;
+        const stay = trip.cans.map((id, i) => i).filter((i) => i >= keep && !off.includes(trip.cans[i]));
+        const left = stay.map((i) => trip.cans[i]);
         const yard = buildings.get(trip.yard_id).building;
         let start = yard;
         let spot = null;
         if (trip.leg && keep === trip.leg) {
-          start = homeOf(trip.cans[keep - 1]);
+          start = homeAt(keep - 1);
         } else if (trip.leg) {
-          const marker = truckMarkers.get(trip.vehicle_id);
-          if (!marker) throw new Error('No truck on the map yet');
-          const { lat, lng } = L.latLng(marker.drive ? truckSpot(marker.drive, serverNow()).spot : marker.getLatLng());
-          start = spot = { lat, lng };
+          start = spot = truckNow(trip.vehicle_id);
         }
-        const legs = !trip.leg && !left.length ? [] : await findLegs([start, ...left.map(homeOf), yard]);
+        const legs = !trip.leg && !left.length ? [] : await findLegs([start, ...stay.map(homeAt), yard]);
         if (player !== playerId) return;
         const { data, error } = await db.rpc('cancel_cans', {
           trip_id: trip.id, can_ids: off, keep, new_cans: left, legs: legs.map((leg) => leg.seconds), leg_roads: legs.map((leg) => leg.road), spot
@@ -6225,7 +6425,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const steps = deliveries.length + chunks;
       let step = 0;
       const pause = () => new Promise((done) => { setTimeout(done, 1000); }); // Goes easy on the free directions service.
-      const say = () => { step += 1; mine.busy = steps > 1 ? `Working on it, ${step} of ${steps}...` : 'Working on it...'; if (removing === mine) refreshRemove(); };
+      const say = () => { step += 1; mine.busy = steps > 1 ? `Working on it, ${step} of ${Math.max(step, steps)}...` : 'Working on it...'; if (removing === mine) refreshRemove(); };
       removeMessage.textContent = '';
       try {
         for (const [task, homes] of given) {
@@ -6244,10 +6444,18 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
           const yard = buildings.get(truck.building_id).building;
           if (pickups.some((id) => apart(customers.get(id).customer, yard) > 160934)) throw new Error('Too far away');
           const order = await sortStops(yard, yard, pickups);
-          for (let i = 0; i < order.length; i += CANS_PER_TRIP) {
+          while (order.length) {
             say();
             if (step > 1) await pause();
-            const part = order.slice(i, i + CANS_PER_TRIP);
+            // What fits goes on the trip it's on now.
+            const now = cartsOf(truck.id).find((trip) => trip.leg);
+            const room = CANS_PER_TRIP - cansAboard(now) - (now ? now.acts.filter((act, i) => act === 'pick' && i >= now.leg - 1).length : 0);
+            if (room > 0 && await joinTrip(truck, order.slice(0, room), [])) {
+              if (player !== playerId) return;
+              order.splice(0, room);
+              continue;
+            }
+            const part = order.splice(0, CANS_PER_TRIP);
             const legs = await findLegs([yard, ...part.map((id) => customers.get(id).customer), yard]);
             if (player !== playerId) return;
             const { data, error } = await db.rpc('retrieve_cans', { trip_id: crypto.randomUUID(), truck_id: truck.id, can_ids: part.map((id) => canAt(id).id), legs: legs.map((leg) => leg.seconds), leg_roads: legs.map((leg) => leg.road) });
@@ -6887,9 +7095,10 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         ...tasks.map(taskItem),
         ...cartTrips.map((trip) => {
           const going = Boolean(trip.leg);
-          const homes = trip.cans.map((id) => (dumpsters.find((one) => one.id === id) || {}).customer_id);
+          const drops = trip.acts.filter((act) => act === 'drop').length;
+          const picks = trip.cans.length - drops;
           const back = going && trip.leg > trip.cans.length;
-          return tripItem({ trip, svg: CAN_SVG, title: back ? 'Going back to the Yard' : taskTitle(trip.kind, 0, trip.cans.length), going, back, text: cartText(trip), places: back ? '' : placesText(homes.slice(going ? trip.leg - 1 : 0)) });
+          return tripItem({ trip, svg: CAN_SVG, title: back ? 'Going back to the Yard' : `${taskTitle(picks ? 'retrieve' : 'deliver', 0, picks || drops)}${picks && drops ? `, deliver ${drops}` : ''}`, going, back, text: cartText(trip), places: back ? '' : placesText(trip.homes.slice(going ? trip.leg - 1 : 0)) });
         }),
         ...trips.filter((trip) => Date.parse(trip.ends_at) > now).map((trip) => {
           const box = dumpsters.find((one) => one.id === trip.dumpster_id);
