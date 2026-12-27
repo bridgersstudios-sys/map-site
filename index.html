@@ -258,6 +258,9 @@
     .dumpster-icon[data-level="full"] { color: #c62828; }
     .truck-icon { display: flex; align-items: center; justify-content: center; padding: 2px; border: 2px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--accent); box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
     .truck-icon svg, .truck-icon .truck-image { display: block; width: 100%; height: 100%; }
+    /* A player's own picture goes straight on the map, so its see-through parts stay see-through. */
+    .truck-icon.own { padding: 0; border: 0; background: none; box-shadow: none; }
+    .truck-icon.own .truck-image { flex: none; width: 60px; height: 36px; }
     .truck-icon.west svg, .truck-icon.west .truck-image { transform: scaleX(-1); }
     #customer p, #order p, #shop p { margin: 0; font-size: 14px; }
     #customer h1 { font-size: 20px; overflow-wrap: anywhere; }
@@ -2755,6 +2758,7 @@
         const picture = vehiclePicture(vehicle);
         if (marker.picture !== picture) element.innerHTML = marker.picture = picture;
         element.setAttribute('aria-label', vehicleLabel(vehicle));
+        element.classList.toggle('own', picture.startsWith('<img'));
         element.classList.toggle('west', west !== back); // Pictures face right, so flip them when driving left.
       });
       truckMarkers.forEach((marker, id) => {
