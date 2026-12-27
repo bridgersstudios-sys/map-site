@@ -3575,6 +3575,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     const FAR_ZOOM = 10; // From here out, only buildings and trucks are shown.
     const SINGLE_ZOOM = 18; // From here on, every can has its own icon.
     const PILE_SIZE = 80; // Pixels. Cans within this distance of the first one share an icon.
+    const DUMPSTER_PILE = 30; // Pixels. Dumpsters are far apart, so they only merge when they would touch.
     const GROUP_SIZE = 700; // Pixels. A group wider than this is merged by area instead.
     const shownCans = new Map(); // what is drawn: home id or pile name -> its marker
     let piles = null; // Worked out once for each zoom, until the cans change.
@@ -3589,7 +3590,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       return levels.length ? Math.max(...levels) : -1;
     }
 
-    function makePiles(zoom, people, single = zoom >= SINGLE_ZOOM) {
+    function makePiles(zoom, people, single = zoom >= SINGLE_ZOOM, size = PILE_SIZE) {
       const homes = people.map((home) => ({ home, at: map.project([home.lat, home.lng], zoom) }));
       const pile = (members, group, spot) => {
         const bounds = L.latLngBounds(members.map(({ home }) => [home.lat, home.lng]));
@@ -3613,10 +3614,10 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       // Each can joins the first pile close enough. Squares of the same size keep the search short.
       const squares = new Map();
       loose.forEach((one) => {
-        const [col, row] = [Math.floor(one.at.x / PILE_SIZE), Math.floor(one.at.y / PILE_SIZE)];
+        const [col, row] = [Math.floor(one.at.x / size), Math.floor(one.at.y / size)];
         for (let x = col - 1; x <= col + 1; x += 1) {
           for (let y = row - 1; y <= row + 1; y += 1) {
-            const near = (squares.get(`${x},${y}`) || []).find((other) => other.at.distanceTo(one.at) < PILE_SIZE);
+            const near = (squares.get(`${x},${y}`) || []).find((other) => other.at.distanceTo(one.at) < size);
             if (near) { near.members.push(one); return; }
           }
         }
@@ -3625,7 +3626,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         squares.get(key).push({ at: one.at, members: [one] });
       });
       squares.forEach((list) => list.forEach(({ members }) => {
-        // Shown at the first can, so icons are never closer than PILE_SIZE.
+        // Shown at the first can, so icons are never closer than that size.
         const [{ home }] = members;
         done.push(pile(members, undefined, L.latLng(home.lat, home.lng)));
       }));
@@ -3667,7 +3668,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         piles = far ? [] : makePiles(zoom, homesOnly());
         // Dumpsters have their number in the route while picking them, so they stay apart then.
         const picks = picking && !pickingCans();
-        if (zoom > FAR_ZOOM || picks) piles.push(...makePiles(zoom, businesses().map((id) => customers.get(id).customer), picks || zoom >= SINGLE_ZOOM));
+        if (zoom > FAR_ZOOM || picks) piles.push(...makePiles(zoom, businesses().map((id) => customers.get(id).customer), picks || zoom >= SINGLE_ZOOM, DUMPSTER_PILE));
         pilesZoom = zoom;
       }
       const view = map.getBounds().pad(0.3);
