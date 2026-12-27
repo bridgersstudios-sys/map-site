@@ -830,12 +830,14 @@
       // Arm on the side, holding a bin.
       side_loader: '<path fill-rule="evenodd" d="M6 6h37v19H6zM17 9v13h15V9z"/><path d="M20 12h9l-1 9h-7zM19 10h11v1.500H19z"/>',
       // Low frame with a lift arm, tipping a dumpster off the back.
-      container_delivery: '<path d="M6 21h39v4H6z"/><path d="M41 21V12L24 17" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M4 9l19-7 4 12-17 6z"/>'
+      container_delivery: '<path d="M6 21h39v4H6z"/><path d="M41 21V12L24 17" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M4 9l19-7 4 12-17 6z"/>',
+      // Flatbed with stake sides.
+      cart_delivery: '<path d="M5 21h40v4H5z"/><path d="M6 8.500h36M6 13h36M6 17.500h36" stroke="currentColor" stroke-width="2.200"/><path d="M7 7v15M18.500 7v15M30 7v15M41 7v15" stroke="currentColor" stroke-width="2.200"/>'
     };
 
     function truckPicture(type) {
       const { category } = vehicleType(type) || {};
-      const wheels = category === 'container_delivery' ? [17, 52] : [15, 27, 52];
+      const wheels = /_delivery$/.test(category) ? [17, 52] : [15, 27, 52];
       return '<svg viewBox="0 0 64 34" fill="currentColor" aria-hidden="true">' + (TRUCK_PARTS[category] || '<path d="M8 6h35v19H8z"/>') +
         '<path fill-rule="evenodd" d="M45 10h10l6 8v7H45zM48 13v5h9l-3.700-5z"/>' +
         '<g style="stroke: var(--surface)" stroke-width="1.500">' + wheels.map((x) => `<circle cx="${x}" cy="27" r="5"/>`).join('') + '</g></svg>';
@@ -860,14 +862,15 @@
       { category: 'rear_loader', name: 'Rear loaders' },
       { category: 'front_loader', name: 'Front loaders' },
       { category: 'side_loader', name: 'Side loaders' },
-      { category: 'container_delivery', name: 'Container delivery' }
+      { category: 'container_delivery', name: 'Container delivery' },
+      { category: 'cart_delivery', name: 'Cart delivery' }
     ];
 
     function vehicleType(type) {
       return vehicleTypes.find((item) => item.type === type);
     }
 
-    // Trucks that only move dumpsters don't hold garbage.
+    // Trucks that only move dumpsters or carts don't hold garbage.
     function truckSpecs(item) {
       return item.tons && `Holds ${item.tons} tons, ${item.yards} cubic yards`;
     }
@@ -2279,7 +2282,8 @@
       fl_type_2: { by: 'Infrogmation', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:N_Broad,_New_Orleans,_30_June_2026_-_24.jpg' },
       sl_type_1: { by: 'Jeangagnon', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Waste_Management_Truck_Ottawa.jpg' },
       sl_type_2: { by: 'Michel Curi', license: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Autocar_Xpeditor_(16932142661).jpg' },
-      container_delivery: { by: 'Ildar Sagdejev', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:2008-11-11_Unloading_dumspter_from_a_truck.jpg' }
+      container_delivery: { by: 'Ildar Sagdejev', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:2008-11-11_Unloading_dumspter_from_a_truck.jpg' },
+      cart_delivery: { by: 'Mr.choppers', license: 'CC BY-SA 3.0', page: 'https://commons.wikimedia.org/wiki/File:1999_Dodge_Ram_Cab_2500_4x4_stakebed.jpg' }
     };
 
     const truckPopup = document.getElementById('truck-popup');
