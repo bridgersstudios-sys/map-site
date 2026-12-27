@@ -74,14 +74,14 @@
     #starter-bar span, #deliver-note span, #pick-note span, #cans-note span, #group-note span { flex: 1; }
     #buildings .top input { padding: 6px 10px; font-size: 14px; }
     #build[aria-pressed="true"] { background: var(--green-dark); border-color: var(--green-dark); }
-    #buildings.no-filters [id$="filters"] { display: none; }
+    #buildings.no-filters [id$="filters"]:not(#task-filters) { display: none; }
     #buildings .top #filter-arrow { flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-left: auto; padding: 0; }
     #buildings #filter-arrow:not(.on) { background: var(--surface); color: var(--accent); }
     #buildings #filter-arrow svg { width: 18px; height: 18px; }
-    #filters, #customer-filters, #route-filters, #home-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-    #filters button, #customer-filters button, #route-filters button, #home-filters button { padding: 4px 14px; border-radius: 999px; }
-    #filters button[aria-pressed="false"], #customer-filters button[aria-pressed="false"], #route-filters button[aria-pressed="false"], #home-filters button[aria-pressed="false"], #buildings .details, #buildings li .plain { background: var(--surface); color: var(--accent); }
-    #filters button[aria-pressed="false"]:hover, #customer-filters button[aria-pressed="false"]:hover, #route-filters button[aria-pressed="false"]:hover, #home-filters button[aria-pressed="false"]:hover, #buildings .details:hover, #buildings li .plain:hover { background: var(--soft); color: var(--accent-strong); }
+    #filters, #customer-filters, #route-filters, #home-filters, #task-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+    #filters button, #customer-filters button, #route-filters button, #home-filters button, #task-filters button { padding: 4px 14px; border-radius: 999px; }
+    #filters button[aria-pressed="false"], #customer-filters button[aria-pressed="false"], #route-filters button[aria-pressed="false"], #home-filters button[aria-pressed="false"], #task-filters button[aria-pressed="false"], #buildings .details, #buildings li .plain { background: var(--surface); color: var(--accent); }
+    #filters button[aria-pressed="false"]:hover, #customer-filters button[aria-pressed="false"]:hover, #route-filters button[aria-pressed="false"]:hover, #home-filters button[aria-pressed="false"]:hover, #task-filters button[aria-pressed="false"]:hover, #buildings .details:hover, #buildings li .plain:hover { background: var(--soft); color: var(--accent-strong); }
     #owned { height: 190px; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
     #owned > li { padding: 8px 12px; }
     #owned > li + li { border-top: 1px solid var(--line); }
@@ -864,6 +864,11 @@
       <button type="button" data-show="all" aria-pressed="true">Show all</button>
       <button type="button" data-show="homes" aria-pressed="false">Homes</button>
       <button type="button" data-show="yards" aria-pressed="false">In Yards</button>
+    </div>
+    <div id="task-filters" role="group" aria-label="Filter the tasks" hidden>
+      <button type="button" data-show="all" aria-pressed="true">Show all</button>
+      <button type="button" data-show="dumpsters" aria-pressed="false">Dumpsters</button>
+      <button type="button" data-show="homes" aria-pressed="false">Residential</button>
     </div>
     <div id="route-filters" role="group" aria-label="Kind of route" hidden>
       <button type="button" data-show="commercial" aria-pressed="true">Commercial (dumpsters)</button>
@@ -4082,6 +4087,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       routeFilters.hidden = routeButtons.hidden = tab !== 'routes';
       buildingSearch.hidden = tab === 'routes' || tab === 'tasks';
       buildingSearch.parentElement.hidden = tab === 'tasks';
+      taskFilters.hidden = tab !== 'tasks';
       taskAsked = null;
       if (tab !== 'homes') viewedGroup = null;
       filterBar.hidden = !buildingsShown;
@@ -6624,6 +6630,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       cartRoads.clear();
       openGroups.clear();
       shownHomes = 'all';
+      shownTasks = 'all';
     }
 
     // ---- Settings ----
@@ -7089,18 +7096,31 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       tab.title = count ? `${count} waiting for a truck` : '';
     }
 
+    const taskFilters = document.getElementById('task-filters');
+    let shownTasks = 'all';
+    taskFilters.addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      shownTasks = button.dataset.show;
+      ownedList.scrollTop = 0;
+      refreshOwned();
+    });
+
     function drawTasks() {
+      for (const button of taskFilters.children) button.setAttribute('aria-pressed', String(button.dataset.show === shownTasks));
+      const cans = shownTasks !== 'dumpsters';
+      const boxes = shownTasks !== 'homes';
       const now = serverNow();
       const items = [
-        ...tasks.map(taskItem),
-        ...cartTrips.map((trip) => {
+        ...tasks.filter((task) => (task.size ? boxes : cans)).map(taskItem),
+        ...(cans ? cartTrips : []).map((trip) => {
           const going = Boolean(trip.leg);
           const drops = trip.acts.filter((act) => act === 'drop').length;
           const picks = trip.cans.length - drops;
           const back = going && trip.leg > trip.cans.length;
           return tripItem({ trip, svg: CAN_SVG, title: back ? 'Going back to the Yard' : `${taskTitle(picks ? 'retrieve' : 'deliver', 0, picks || drops)}${picks && drops ? `, deliver ${drops}` : ''}`, going, back, text: cartText(trip), places: back ? '' : placesText(trip.homes.slice(going ? trip.leg - 1 : 0)) });
         }),
-        ...trips.filter((trip) => Date.parse(trip.ends_at) > now).map((trip) => {
+        ...(boxes ? trips : []).filter((trip) => Date.parse(trip.ends_at) > now).map((trip) => {
           const box = dumpsters.find((one) => one.id === trip.dumpster_id);
           const back = Date.parse(trip.arrives_at) <= now;
           return tripItem({ trip, svg: DUMPSTER_SVG, title: back || !box ? 'Going back to the Yard' : taskTitle(trip.kind, box.size), going: Date.parse(trip.starts_at) <= now, back, text: boxText(trip), places: back ? '' : placesText([trip.customer_id]) });
@@ -7109,7 +7129,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       if (!items.length) {
         const empty = document.createElement('li');
         empty.className = 'none';
-        empty.textContent = 'Nothing to do right now. Deliveries and pickups of trash cans and dumpsters show up here.';
+        empty.textContent = `Nothing to do right now. Deliveries and pickups of ${!boxes ? 'trash cans' : !cans ? 'dumpsters' : 'trash cans and dumpsters'} show up here.`;
         items.push(empty);
       }
       ownedList.replaceChildren(...items);
