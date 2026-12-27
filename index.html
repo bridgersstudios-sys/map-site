@@ -5583,7 +5583,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     function groupItem(group, members, forced) {
       const open = forced || openGroups.has(group.id);
       const item = listRow(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${open ? 'M5 9l7 7 7-7' : 'M9 5l7 7-7 7'}"/></svg>`,
-        `${group.name} (${members.length})`, () => {
+        group.name, () => {
           if (openGroups.has(group.id)) openGroups.delete(group.id); else openGroups.add(group.id);
           refreshOwned();
         }, 'Edit', () => openGroupBox({ group }));
@@ -5605,6 +5605,10 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       eye.addEventListener('click', () => viewGroup(group.id));
       add.before(eye);
       item.classList.add('group');
+      // The whole group, also when a search only shows some of it.
+      const all = groupMembers(group.id);
+      const coming = all.filter((id) => !canAt(id) || canAt(id).status === 'to_customer').length;
+      item.querySelector('.row').after(smallLine(countCans(all.length) + (coming ? `, ${coming} not delivered yet` : '')));
       item.querySelector('.go').setAttribute('aria-expanded', String(open));
       const sorted = members.map((one) => ({ one, level: canLevel([one.id]) })).sort((a, b) => b.level - a.level).map(({ one }) => one);
       // Closed groups only show their fullest can.
