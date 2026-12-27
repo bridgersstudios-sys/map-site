@@ -258,6 +258,12 @@
     .dumpster-icon.can { padding: 1px; border-radius: 5px; }
     #map .can-pin { cursor: grab; }
     #map .can-pin:active { cursor: grabbing; }
+    .can-pile { display: flex; align-items: center; gap: 4px; width: max-content; max-width: 170px; padding: 3px 9px 3px 6px; border: 2px solid currentColor; border-radius: 999px; background: #fff; color: #00703c; font-size: 14px; font-weight: 700; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); transform: translate(-50%, -50%); }
+    .can-pile svg { flex: none; width: 16px; }
+    .can-pile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .can-pile[data-level="waiting"] { color: #5f6a65; border-style: dashed; }
+    .can-pile[data-level="nearly"] { color: #a86400; }
+    .can-pile[data-level="full"] { color: #c62828; }
     .can-pin { display: flex; align-items: center; justify-content: center; border: 2px solid #fff; border-radius: 50%; background: #00703c; color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
     #owned li.dumpster .vehicle { flex: 1 1 0; }
     #owned li.dumpster .vehicle svg { width: 16px; }
@@ -2191,6 +2197,7 @@
       return button;
     }));
     buildingSearch.addEventListener('input', () => {
+      homesLimit = LIST_PIECE;
       ownedList.scrollTop = 0;
       refreshOwned();
     });
@@ -2641,6 +2648,8 @@
     let dumpsterSizes = []; // Size 0 is the trash can for homes.
     let customers = new Map(); // customer id -> { customer, marker }
     let dumpsters = [];
+    let boxesAt = new Map(); // customer id -> what they have
+    let groupNames = new Map();
     let trips = [];
     let dumpstersReady = false;
     let clockGap = 0; // How far this device's clock is from the server's.
@@ -2749,7 +2758,7 @@
 
     // How busy the customer is right now.
     function businessNote(customer) {
-      const hourly = businessType(customer.business).hourly || dumpsterSize(dumpsters.find((one) => one.customer_id === customer.id)?.size).hourly;
+      const hourly = businessType(customer.business).hourly || dumpsterSize(dumpstersAt(customer.id)[0]?.size).hourly;
       const now = serverNow();
       const speed = Number(hourly[Math.floor(localHour(now, customer.time_zone)) % 24]);
       const top = Math.max(...hourly.map(Number));
@@ -2803,11 +2812,11 @@
           : `${percent} full, ${tons(Math.floor(full * most))} of ${tons(most)} lbs. Full around ${clock(points[points.length - 1].time)}.`;
       });
       customers.forEach(({ customer, marker }) => {
-        const here = dumpsters.filter((one) => one.customer_id === customer.id && one.filling_since);
-        const element = marker.getElement();
-        if (!element) return;
-        element.dataset.level = here.length ? levelName(Math.max(...here.map(fullness))) : 'waiting';
+        if (customer.kind === 'residential') return;
+        const level = canLevel([customer.id]);
+        marker.getElement().dataset.level = level < 0 ? 'waiting' : levelName(level);
       });
+      drawCans();
     }
 
     function tripOf(dumpster) {
@@ -2862,8 +2871,15 @@
       stateTime = time;
       clockGap = time - Date.now();
       dumpsters = state.dumpsters;
+      boxesAt = new Map();
+      dumpsters.forEach((one) => {
+        if (!one.customer_id) return;
+        if (boxesAt.has(one.customer_id)) boxesAt.get(one.customer_id).push(one); else boxesAt.set(one.customer_id, [one]);
+      });
       trips = state.trips;
       groups = state.groups;
+      groupNames = new Map(groups.map((group) => [group.id, group.name]));
+      piles = null;
       cartTrips = state.cart_trips;
       for (const id of cartRoads.keys()) if (!cartTrips.some((one) => one.id === id)) cartRoads.delete(id);
       dumpstersReady = true;
@@ -2875,7 +2891,8 @@
         if (openCustomer === id) closeCustomer();
       });
       state.customers.forEach(showCustomer);
-      for (const id of fillPlans.keys()) if (!dumpsters.some((one) => one.id === id)) fillPlans.delete(id);
+      const known = new Set(dumpsters.map((one) => one.id));
+      for (const id of fillPlans.keys()) if (!known.has(id)) fillPlans.delete(id);
       for (const id of roads.keys()) if (!trips.some((one) => one.id === id)) roads.delete(id);
       const news = [];
       if (state.sold.length) {
@@ -3138,15 +3155,15 @@
       if (known) {
         known.customer = customer;
         known.label.textContent = title;
-        known.marker.getElement().setAttribute('aria-label', title);
+        if (known.marker.getElement()) known.marker.getElement().setAttribute('aria-label', title);
         return;
       }
       const label = document.createElement('span');
       label.textContent = title;
       const marker = L.marker([customer.lat, customer.lng], { icon: L.divIcon({ className: home ? 'dumpster-icon can' : 'dumpster-icon', html: home ? CAN_SVG : DUMPSTER_SVG, iconSize: home ? [18, 18] : [22, 22], iconAnchor: home ? [9, 9] : [11, 11] }) })
-        .bindTooltip(label, { direction: 'bottom', offset: [0, 11] })
-        .addTo(map);
-      marker.getElement().setAttribute('aria-label', label.textContent);
+        .bindTooltip(label, { direction: 'bottom', offset: [0, 11] });
+      marker.on('add', () => marker.getElement().setAttribute('aria-label', label.textContent));
+      if (!home) marker.addTo(map); // Homes are drawn by drawCans.
       marker.on('click', () => {
         if (grouping || placingCans) return;
         if (picking && !home) { toggleStop(customer.id); return; }
@@ -3158,6 +3175,120 @@
       customers.set(customer.id, { customer, marker, label });
     }
 
+    // ---- Cans on the map ----
+
+    // There can be thousands of cans, so only the ones on the screen are drawn. Zoomed out, cans that would
+    // overlap become one icon with a number: a whole group when it fits in a small space, or else the area.
+    const SINGLE_ZOOM = 17; // From here on, every can has its own icon.
+    const PILE_SIZE = 80; // Pixels. Cans within this distance of the first one share an icon.
+    const GROUP_SIZE = 180; // Pixels. A group wider than this is merged by area instead.
+    const shownCans = new Map(); // what is drawn: home id or pile name -> its marker
+    let piles = null; // Worked out once for each zoom, until the cans change.
+    let pilesZoom = null;
+
+    function canLevel(ids) {
+      const levels = ids.flatMap(dumpstersAt).filter((one) => one.filling_since).map(fullness);
+      return levels.length ? Math.max(...levels) : -1;
+    }
+
+    function makePiles(zoom) {
+      const homes = homesOnly().map((home) => ({ home, at: map.project([home.lat, home.lng], zoom) }));
+      const pile = (members, group, spot) => {
+        const bounds = L.latLngBounds(members.map(({ home }) => [home.lat, home.lng]));
+        return { ids: members.map(({ home }) => home.id), bounds, center: spot || bounds.getCenter(), group };
+      };
+      if (zoom >= SINGLE_ZOOM) return homes.map((one) => pile([one]));
+      const done = [];
+      const loose = [];
+      const byGroup = new Map();
+      homes.forEach((one) => {
+        const key = groupNames.has(one.home.group_id) ? one.home.group_id : null;
+        if (!key) loose.push(one);
+        else if (byGroup.has(key)) byGroup.get(key).push(one);
+        else byGroup.set(key, [one]);
+      });
+      byGroup.forEach((members, id) => {
+        const { x, y } = L.bounds(members.map(({ at }) => at)).getSize();
+        if (members.length > 1 && Math.max(x, y) <= GROUP_SIZE) done.push(pile(members, groupNames.get(id)));
+        else loose.push(...members);
+      });
+      // Each can joins the first pile close enough. Squares of the same size keep the search short.
+      const squares = new Map();
+      loose.forEach((one) => {
+        const [col, row] = [Math.floor(one.at.x / PILE_SIZE), Math.floor(one.at.y / PILE_SIZE)];
+        for (let x = col - 1; x <= col + 1; x += 1) {
+          for (let y = row - 1; y <= row + 1; y += 1) {
+            const near = (squares.get(`${x},${y}`) || []).find((other) => other.at.distanceTo(one.at) < PILE_SIZE);
+            if (near) { near.members.push(one); return; }
+          }
+        }
+        const key = `${col},${row}`;
+        if (!squares.has(key)) squares.set(key, []);
+        squares.get(key).push({ at: one.at, members: [one] });
+      });
+      squares.forEach((list) => list.forEach(({ members }) => {
+        // Shown at the first can, so icons are never closer than PILE_SIZE.
+        const [{ home }] = members;
+        done.push(pile(members, undefined, L.latLng(home.lat, home.lng)));
+      }));
+      return done;
+    }
+
+    function pileMarker({ ids, bounds, center, group }) {
+      const box = document.createElement('div');
+      const name = document.createElement('span');
+      box.className = 'can-pile';
+      box.innerHTML = CAN_SVG;
+      name.textContent = group ? `${group} (${ids.length})` : ids.length;
+      box.append(name);
+      const label = document.createElement('span');
+      const marker = L.marker(center, { icon: L.divIcon({ className: 'can-pile-spot', html: box, iconSize: [0, 0] }), zIndexOffset: group ? 300 : 0 });
+      marker.box = box;
+      marker.bindTooltip(label, { direction: 'bottom', offset: [0, 14] });
+      marker.on('mouseover focus', () => {
+        const level = canLevel(ids);
+        label.textContent = `${group ? group + ': ' : ''}${ids.length} trash cans` + (level < 0 ? '' : `, fullest is ${Math.floor(level * 100)}%`);
+      });
+      marker.on('click', () => {
+        if (grouping || placingCans) return;
+        // Far enough in to split them up.
+        const zoom = Math.max(map.getZoom() + 1, Math.min(18, map.getBoundsZoom(bounds, false, L.point(80, 120))));
+        map.setView(bounds.getCenter(), Math.min(zoom, map.getMaxZoom()));
+      });
+      marker.on('add', () => marker.getElement().setAttribute('aria-label', `${group || 'Area'}: ${ids.length} trash cans`));
+      return marker;
+    }
+
+    function drawCans() {
+      const zoom = map.getZoom();
+      if (!piles || pilesZoom !== zoom) {
+        piles = makePiles(zoom);
+        pilesZoom = zoom;
+      }
+      const view = map.getBounds().pad(0.3);
+      const wanted = new Set();
+      piles.forEach((pile) => {
+        if (!view.contains(pile.center)) return;
+        const alone = pile.ids.length === 1;
+        const key = alone ? pile.ids[0] : `${pile.group || ''} ${pile.ids.length} ${pile.center.lat} ${pile.center.lng}`;
+        wanted.add(key);
+        if (!shownCans.has(key)) {
+          const marker = alone ? customers.get(key).marker : pileMarker(pile);
+          shownCans.set(key, marker);
+          marker.addTo(map);
+        }
+        const marker = shownCans.get(key);
+        const level = canLevel(pile.ids);
+        (marker.box || marker.getElement()).dataset.level = level < 0 ? 'waiting' : levelName(level);
+      });
+      shownCans.forEach((marker, key) => {
+        if (wanted.has(key)) return;
+        marker.remove();
+        shownCans.delete(key);
+      });
+    }
+    map.on('moveend', () => { if (playerId && dumpstersReady) drawCans(); });
+
     function goToCustomer(id) {
       foldPanel(true);
       map.closePopup();
@@ -3165,7 +3296,7 @@
     }
 
     function dumpstersAt(customerId) {
-      return dumpsters.filter((one) => one.customer_id === customerId);
+      return boxesAt.get(customerId) || [];
     }
 
     // What is happening to a dumpster that isn't just sitting there.
@@ -3319,6 +3450,7 @@
       setGrouping(false);
       buildButton.hidden = !buildingsShown;
       buildingSearch.value = '';
+      homesLimit = LIST_PIECE;
       buildingSearch.placeholder = buildingsShown || tab === 'homes' ? 'Search' : 'Search customers and Yards';
       buildingSearch.setAttribute('aria-label', buildingsShown ? 'Search your buildings' : 'Search your customers and Yards');
       ownedList.scrollTop = 0;
@@ -3882,6 +4014,10 @@
       customers.clear();
       truckMarkers.forEach((marker) => marker.remove());
       truckMarkers.clear();
+      shownCans.forEach((marker) => marker.remove());
+      shownCans.clear();
+      piles = null;
+      boxesAt = new Map();
       dumpsters = [];
       trips = [];
       roads.clear();
@@ -4325,6 +4461,7 @@
       customers.forEach(({ marker }, id) => {
         const at = picking && draft ? draft.stops.indexOf(id) : -1;
         const element = marker.getElement();
+        if (!element) return;
         if (at >= 0) element.dataset.pick = at + 1; else delete element.dataset.pick;
       });
       document.getElementById('pick-note').querySelector('span').textContent =
@@ -4553,6 +4690,25 @@
       return row;
     }
 
+    // Long lists are built a piece at a time, and more is added when the end comes into view.
+    const LIST_PIECE = 50;
+    let homesLimit = LIST_PIECE;
+    let homesLeft = 0; // How many the list is not showing yet.
+    let homesRoom = 0; // How many more fit while it is being built.
+
+    function homeRows(list) {
+      const rows = list.slice(0, homesRoom).map(homeRow);
+      homesRoom -= rows.length;
+      homesLeft += list.length - rows.length;
+      return rows;
+    }
+    ownedList.addEventListener('scroll', () => {
+      if (panelTab !== 'homes' || !homesLeft || ownedList.scrollTop + ownedList.clientHeight < ownedList.scrollHeight - 150) return;
+      homesLimit += LIST_PIECE;
+      homesLeft = 0; // Wait for the new list before asking again.
+      refreshOwned();
+    });
+
     function groupItem(group, members, forced) {
       const open = forced || openGroups.has(group.id);
       const item = listRow(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${open ? 'M5 9l7 7 7-7' : 'M9 5l7 7-7 7'}"/></svg>`,
@@ -4562,10 +4718,9 @@
         }, 'Edit', () => openGroupBox({ group }));
       item.classList.add('group');
       item.querySelector('.go').setAttribute('aria-expanded', String(open));
-      const level = (one) => { const [can] = dumpstersAt(one.id); return can && can.filling_since ? fullness(can) : -1; };
-      const sorted = [...members].sort((a, b) => level(b) - level(a));
+      const sorted = members.map((one) => ({ one, level: canLevel([one.id]) })).sort((a, b) => b.level - a.level).map(({ one }) => one);
       // Closed groups only show their fullest can.
-      item.querySelector('ul').append(...(open ? sorted : sorted.slice(0, 1)).map(homeRow));
+      item.querySelector('ul').append(...(open ? homeRows(sorted) : [homeRow(sorted[0])]));
       return item;
     }
 
@@ -4575,20 +4730,29 @@
       const all = shownHomes === 'yards' ? [] : homesOnly();
       const fits = (text) => text.toLowerCase().includes(wanted);
       const items = [];
+      homesRoom = homesLimit;
+      homesLeft = 0;
+      // Yards come first, so they stay easy to reach when there are many homes.
+      if (shownHomes !== 'homes') items.push(...yards().filter(({ building }) => fits(building.name)).map(({ building }) => storageItem(building, true)));
       groups.forEach((group) => {
         const members = all.filter((one) => one.group_id === group.id);
         const found = fits(group.name) ? members : members.filter((one) => fits(one.address));
         if (found.length) items.push(groupItem(group, found, Boolean(wanted) && !fits(group.name)));
       });
-      const loose = all.filter((one) => !groups.some((group) => group.id === one.group_id) && fits(one.address));
+      const loose = all.filter((one) => !groupNames.has(one.group_id) && fits(one.address));
       if (loose.length) {
         const item = document.createElement('li');
         const list = document.createElement('ul');
-        list.append(...loose.map(homeRow));
+        list.append(...homeRows(loose));
         item.append(list);
         items.push(item);
       }
-      if (shownHomes !== 'homes') items.push(...yards().filter(({ building }) => fits(building.name)).map(({ building }) => storageItem(building, true)));
+      if (homesLeft) {
+        const more = document.createElement('li');
+        more.className = 'none';
+        more.textContent = `${tons(homesLeft)} more. Scroll down to see them.`;
+        items.push(more);
+      }
       if (!items.length) {
         const empty = document.createElement('li');
         empty.className = 'none';
@@ -4604,6 +4768,7 @@
       const button = event.target.closest('button');
       if (!button) return;
       shownHomes = button.dataset.show;
+      homesLimit = LIST_PIECE;
       ownedList.scrollTop = 0;
       refreshOwned();
     });
