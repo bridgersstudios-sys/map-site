@@ -275,6 +275,7 @@
     #map.far:not(.picking) .dumpster-icon { display: none; }
     .can-pile { width: 26px; height: 26px; padding: 2px; border: 2px solid currentColor; border-radius: 7px; background: #fff; color: #00703c; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
     .can-pile svg { display: block; width: 100%; height: 100%; }
+    .can-pile.round { border-radius: 50%; }
     .can-pile[data-level="waiting"] { color: #5f6a65; border-style: dashed; }
     .can-pile[data-level="nearly"] { color: #a86400; }
     .can-pile[data-level="full"] { color: #c62828; }
@@ -3028,11 +3029,6 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         text.textContent = full >= 1 ? `Full: ${tons(most)} lbs. ${fineNote(dumpster)}`
           : `${percent} full, ${tons(Math.floor(full * most))} of ${tons(most)} lbs. Full around ${clock(points[points.length - 1].time)}.`;
       });
-      customers.forEach(({ customer, marker }) => {
-        if (customer.kind === 'residential') return;
-        const level = canLevel([customer.id]);
-        marker.getElement().dataset.level = level < 0 ? 'waiting' : levelName(level);
-      });
       drawCans();
     }
 
@@ -3556,7 +3552,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const marker = L.marker([customer.lat, customer.lng], { icon: L.divIcon({ className: home ? 'dumpster-icon can' : 'dumpster-icon', html: home ? CAN_SVG : DUMPSTER_SVG, iconSize: home ? [18, 18] : [22, 22], iconAnchor: home ? [9, 9] : [11, 11] }) })
         .bindTooltip(label, { direction: 'bottom', offset: [0, 11] });
       marker.on('add', () => marker.getElement().setAttribute('aria-label', label.textContent));
-      if (!home) marker.addTo(map); // Homes are drawn by drawCans.
+      // It's put on the map by drawCans.
       marker.on('click', () => {
         if (grouping || placingCans) return;
         if (picking) {
@@ -3574,7 +3570,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     // ---- Cans on the map ----
 
     // There can be thousands of cans, so only the ones on the screen are drawn. Zoomed out, cans that would
-    // overlap become one icon with a number: a whole group when it fits in a small space, or else the area.
+    // overlap become one icon: a whole group when it fits in a small space, or else the area. Dumpster customers
+    // merge by area too, apart from the cans.
     const FAR_ZOOM = 10; // From here out, only buildings and trucks are shown.
     const SINGLE_ZOOM = 18; // From here on, every can has its own icon.
     const PILE_SIZE = 80; // Pixels. Cans within this distance of the first one share an icon.
@@ -3583,18 +3580,22 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     let piles = null; // Worked out once for each zoom, until the cans change.
     let pilesZoom = null;
 
+    function isHome(id) {
+      return customers.has(id) && customers.get(id).customer.kind === 'residential';
+    }
+
     function canLevel(ids) {
       const levels = ids.flatMap(dumpstersAt).filter((one) => one.filling_since).map(fullness);
       return levels.length ? Math.max(...levels) : -1;
     }
 
-    function makePiles(zoom) {
-      const homes = homesOnly().map((home) => ({ home, at: map.project([home.lat, home.lng], zoom) }));
+    function makePiles(zoom, people, single = zoom >= SINGLE_ZOOM) {
+      const homes = people.map((home) => ({ home, at: map.project([home.lat, home.lng], zoom) }));
       const pile = (members, group, spot) => {
         const bounds = L.latLngBounds(members.map(({ home }) => [home.lat, home.lng]));
         return { ids: members.map(({ home }) => home.id), bounds, center: spot || bounds.getCenter(), group };
       };
-      if (zoom >= SINGLE_ZOOM) return homes.map((one) => pile([one]));
+      if (single) return homes.map((one) => pile([one]));
       const done = [];
       const loose = [];
       const byGroup = new Map();
@@ -3633,8 +3634,10 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     function pileMarker({ ids, bounds, center, group }) {
       const box = document.createElement('div');
-      box.className = 'can-pile';
-      box.innerHTML = CAN_SVG;
+      const cans = customers.get(ids[0]).customer.kind === 'residential';
+      const what = cans ? 'trash cans' : 'dumpster customers';
+      box.className = cans ? 'can-pile' : 'can-pile round';
+      box.innerHTML = cans ? CAN_SVG : DUMPSTER_SVG;
       const label = document.createElement('span');
       const marker = L.marker(center, { icon: L.divIcon({ className: 'can-pile-spot', html: box, iconSize: [26, 26] }) });
       marker.box = box;
@@ -3642,7 +3645,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       marker.bindTooltip(label, { direction: 'bottom', offset: [0, 12] });
       marker.on('mouseover focus', () => {
         const level = canLevel(ids);
-        label.textContent = `${group ? group + ': ' : ''}${ids.length} trash cans` + (level < 0 ? '' : `, fullest is ${Math.floor(level * 100)}%`);
+        label.textContent = `${group ? group + ': ' : ''}${ids.length} ${what}` + (level < 0 ? '' : `, fullest is ${Math.floor(level * 100)}%`);
         marker.setTooltipContent(label); // Moves the box to fit the new text.
       });
       marker.on('click', () => {
@@ -3652,7 +3655,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         const zoom = Math.max(map.getZoom() + 1, Math.min(18, map.getBoundsZoom(bounds, false, L.point(80, 120))));
         map.setView(bounds.getCenter(), Math.min(zoom, map.getMaxZoom()));
       });
-      marker.on('add', () => marker.getElement().setAttribute('aria-label', `${group || 'Area'}: ${ids.length} trash cans`));
+      marker.on('add', () => marker.getElement().setAttribute('aria-label', `${group || 'Area'}: ${ids.length} ${what}`));
       return marker;
     }
 
@@ -3661,7 +3664,10 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const far = zoom <= FAR_ZOOM && !pickingCans();
       mapElement.classList.toggle('far', far); // Hides the dumpsters.
       if (!piles || pilesZoom !== zoom) {
-        piles = far ? [] : makePiles(zoom);
+        piles = far ? [] : makePiles(zoom, homesOnly());
+        // Dumpsters have their number in the route while picking them, so they stay apart then.
+        const picks = picking && !pickingCans();
+        if (zoom > FAR_ZOOM || picks) piles.push(...makePiles(zoom, businesses().map((id) => customers.get(id).customer), picks || zoom >= SINGLE_ZOOM));
         pilesZoom = zoom;
       }
       const view = map.getBounds().pad(0.3);
@@ -3669,7 +3675,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       piles.forEach((pile) => {
         if (!view.contains(pile.center)) return;
         const alone = pile.ids.length === 1;
-        const key = alone ? pile.ids[0] : `${pile.group || ''} ${pile.ids.length} ${pile.center.lat} ${pile.center.lng}`;
+        const key = alone ? pile.ids[0] : `${pile.ids[0]} ${pile.group || ''} ${pile.ids.length} ${pile.center.lat} ${pile.center.lng}`;
         wanted.add(key);
         if (!shownCans.has(key)) {
           const marker = alone ? customers.get(key).marker : pileMarker(pile);
@@ -3685,7 +3691,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         marker.remove();
         shownCans.delete(key);
       });
-      markCans();
+      if (picking) markPicks(); else markCans();
     }
     map.on('moveend', () => { if (playerId && dumpstersReady) drawCans(); });
 
@@ -5179,6 +5185,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const taken = (id) => { const { group_id: group } = customers.get(id).customer; return group !== adding && groupNames.has(group); };
       shownCans.forEach((marker, key) => {
         const ids = marker.ids || [key];
+        if (!isHome(ids[0])) return;
         const element = marker.box || marker.getElement();
         const count = ids.filter((id) => picked.has(id)).length;
         if (count) element.dataset.picked = count === ids.length ? 'all' : 'some'; else delete element.dataset.picked;
@@ -5839,6 +5846,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         // A click: the closest icon, with all the cans that share it.
         let best = 18;
         shownCans.forEach((marker, key) => {
+          if (!isHome((marker.ids || [key])[0])) return;
           const far = map.latLngToContainerPoint(marker.getLatLng()).distanceTo(end);
           if (far < best) { best = far; found = marker.ids || [key]; }
         });
