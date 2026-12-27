@@ -3723,7 +3723,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const wanted = buildingSearch.value.trim().toLowerCase();
       const people = shownCustomers === 'yards' ? [] : [...customers.values()].filter(({ customer }) => customer.kind !== 'residential' && customerName(customer).toLowerCase().includes(wanted));
       const homes = shownCustomers === 'customers' ? [] : yards().filter(({ building }) => building.name.toLowerCase().includes(wanted));
-      const items = [...people.map(({ customer }) => customerItem(customer)), ...homes.map(({ building }) => storageItem(building))];
+      // Yards come first, so buying and delivering stay easy to reach when there are many customers.
+      const items = [...homes.map(({ building }) => storageItem(building)), ...people.map(({ customer }) => customerItem(customer))];
       if (!items.length) {
         const empty = document.createElement('li');
         empty.className = 'none';
