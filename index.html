@@ -1965,7 +1965,7 @@
       rl_type_1: { by: 'Famartin', license: 'CC BY-SA 4.0', file: '2023-07-20_13_50_10_Garbage_truck_along_Mountain_View_Road_in_the_Mountainview_section_of_Ewing_Township,_Mercer_County,_New_Jersey.jpg' },
       rl_type_2: { by: 'Jason Lawrence', license: 'CC BY 2.0', file: 'Mack_TerraPro.jpg' },
       rl_type_3: { by: 'Greg Goebel', license: 'CC BY-SA 2.0', file: 'Mack_MidLiner_trash_truck_of_Fort_Hays_State_University.jpg' },
-      rl_type_4: { by: 'Tomás Del Coro', license: 'CC BY-SA 4.0', file: 'Stinky%27s_TRASH-N-GO_(54875133957).jpg' },
+      rl_type_4: { by: 'CmdrDan', license: 'CC BY-SA 4.0', file: 'Bethesda,_Maryland_Urban_Partnership_solid_waste_truck.jpg' },
       fl_type_1: { by: 'Frank Deanrdo', license: 'CC BY 2.0', file: 'Mack_MR_Series.jpg' },
       fl_type_2: { by: 'Trimetwes fan1003', license: 'CC BY-SA 4.0', file: 'Garbarino_Peterbilt_520.png' },
       fl_type_3: { by: 'EarlRShumaker', license: 'CC BY 2.0', file: 'Mack_TerraPro_LE.jpg' },
@@ -2047,7 +2047,7 @@
         };
         const [, kind, version] = photo.license.match(/^CC (\S+) (\S+)$/);
         row.append(`${item.name}: `, link(photo.by, 'https://commons.wikimedia.org/wiki/File:' + photo.file), ', ',
-          link(photo.license, `https://creativecommons.org/licenses/${kind.toLowerCase()}/${version}/`), ', resized');
+          link(photo.license, `https://creativecommons.org/licenses/${kind.toLowerCase()}/${version}/`), ', resized or cropped');
         return row;
       }));
       settingsBox.hidden = true;
