@@ -6475,14 +6475,11 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     // ---- Stopping a truck ----
 
-    const STOP_ALL = false; // Only can trucks, until stopping the other ones is checked in the database too.
-
     // The job a truck is on right now, if it can still be stopped.
     function stoppable(vehicleId) {
       const now = serverNow();
       const carts = cartsOf(vehicleId).find((trip) => trip.leg);
       if (carts) return carts.leg <= carts.cans.length ? { carts, id: carts.id, seen: String(carts.leg) } : null;
-      if (!STOP_ALL) return null;
       const box = truckTrips(vehicleId).find((trip) => Date.parse(trip.starts_at) < now);
       if (box) return Date.parse(box.arrives_at) > now ? { box, id: box.id, seen: '' } : null;
       const run = runsOf(vehicleId).find((one) => one.leg);
