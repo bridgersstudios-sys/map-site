@@ -257,6 +257,8 @@
     .building-panel .slots button { width: 100%; height: 100%; padding: 6px 0; border: 0; background: none; color: inherit; font-size: 11px; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; }
     .building-panel .slots button:hover { background: var(--soft-hover); }
     .building-panel .slots li.filled { padding: 0; border-style: solid; border-color: var(--edge); background: var(--soft); color: var(--accent-strong); font-weight: 600; line-height: 1.15; }
+    .building-panel .slots small { display: block; width: fit-content; margin: 4px auto 0; padding: 1px 6px; border-radius: 999px; background: var(--green); color: #fff; font-size: 10px; font-weight: 700; }
+    .building-panel .slots small.out { background: #b86e00; }
     .building-panel .slots li.not-ready { border-style: dashed; }
     .building-panel .slots .truck-image { width: 44px; height: 26px; margin: 0 auto 3px; }
     .building-panel .slots svg { display: block; width: 44px; margin: 0 auto 3px; }
@@ -2593,7 +2595,6 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
           return;
         }
         find('.count').textContent = `Vehicle slots: ${slots} of ${MAX_SLOTS}`;
-        refreshStorage();
         find('.staff').textContent = `Employees: ${employeesIn(entry.building.id).length}`;
         const parked = vehiclesIn(entry.building.id);
         find('.slots').replaceChildren(...Array.from({ length: slots }, (_, i) => {
@@ -2604,7 +2605,9 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
             const button = document.createElement('button');
             button.type = 'button';
             button.innerHTML = vehiclePicture(parked[i]);
-            button.append(vehicleLabel(parked[i]));
+            const where = document.createElement('small');
+            where.dataset.truck = parked[i].id;
+            button.append(vehicleLabel(parked[i]), where);
             button.addEventListener('click', () => showVehicleDetails(parked[i].id));
             slot.append(button);
           } else {
@@ -2612,11 +2615,17 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
           }
           return slot;
         }));
+        refreshStorage();
         resize();
       }
       function refreshStorage() {
         const { building } = entry;
         if (building.type !== 'yard') return;
+        find('.slots').querySelectorAll('[data-truck]').forEach((where) => {
+          const out = onTheRoad(where.dataset.truck);
+          where.textContent = out ? 'Out' : 'In Yard';
+          where.classList.toggle('out', out);
+        });
         const parts = find('.storage').children;
         [EXTENSIONS.dumpster, EXTENSIONS.can].forEach((kind, i) => {
           const [stored, room] = [storedIn(building.id, kind.cans).length, yardRoom(building, kind.cans)];
