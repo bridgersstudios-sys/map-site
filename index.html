@@ -16,8 +16,8 @@
     button:hover { background: var(--green-dark); border-color: var(--green-dark); }
     button:disabled { opacity: .6; cursor: default; }
     input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #8fd0ab; outline-offset: 1px; }
-    #search button, #login-switch, #settings-cancel, #logout, #market-close, .card .plain, #open-references { background: #fff; color: var(--green); }
-    #search button:hover, #login-switch:hover, #settings-cancel:hover, #logout:hover, #market-close:hover, .card .plain:hover, #open-references:hover, .map-toggle:hover { background: var(--green-light); color: var(--green-dark); }
+    #search button, #login-switch, #settings-close, #logout, #market-close, .card .plain, #open-references { background: #fff; color: var(--green); }
+    #search button:hover, #login-switch:hover, #settings-close:hover, #logout:hover, #market-close:hover, .card .plain:hover, #open-references:hover, .map-toggle:hover { background: var(--green-light); color: var(--green-dark); }
     #map .leaflet-bar a { color: var(--green); }
     #map .leaflet-bar a:hover { background: var(--green-light); }
     #message { margin: 0; padding: 10px; color: #b00020; }
@@ -158,6 +158,7 @@
     .overlay select { width: 100%; padding: 10px; font: inherit; font-size: 16px; border: 2px solid var(--green); border-radius: 8px; background: #fff; color: inherit; }
     .overlay input { flex: none; }
     #open-references { margin-top: 12px; }
+    #settings-name { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
     .form-message { margin: 0; color: #b00020; font-size: 14px; }
     .form-message:empty { display: none; }
     [hidden] { display: none !important; }
@@ -212,6 +213,7 @@
   <div id="login" class="overlay" hidden>
     <form id="login-form">
       <h1 id="login-title">Log in</h1>
+      <label id="username-field" hidden>Username <input id="username" type="text" minlength="3" maxlength="20" autocomplete="username" disabled required></label>
       <label>Email <input id="email" type="email" autocomplete="email" required></label>
       <label>Password <input id="password" type="password" autocomplete="current-password" minlength="6" required></label>
       <p id="login-message" class="form-message" role="alert"></p>
@@ -223,13 +225,12 @@
   <div id="settings" class="overlay" hidden>
     <form id="settings-form">
       <h1>Settings</h1>
-      <label>Player name <input id="player-name" type="text" maxlength="20" autocomplete="off" placeholder="Shown on packages you share"></label>
+      <p id="settings-name"></p>
       <label>Currency <select id="currency"></select></label>
       <p id="settings-message" class="form-message" role="alert"></p>
-      <button id="settings-save" type="submit">Save</button>
-      <button id="settings-cancel" type="button">Cancel</button>
       <button id="open-references" type="button" class="plain">References</button>
       <button id="logout" type="button">Log out</button>
+      <button id="settings-close" type="button">Close</button>
     </form>
   </div>
 
@@ -1322,7 +1323,6 @@
       const pack = packs.get(editing);
       const published = packShare.checked;
       const problem = !published ? ''
-        : !account || !account.name ? 'Set a player name in Settings first, so people can see who made it.'
         : !Object.keys(pack.images).length ? 'Add at least one PNG before sharing.' : '';
       if (problem) {
         packShare.checked = false;
@@ -1916,9 +1916,8 @@
     const settingsBox = document.getElementById('settings');
     const settingsButton = document.getElementById('open-settings');
     const settingsMessage = document.getElementById('settings-message');
-    const settingsSave = document.getElementById('settings-save');
     const currencyInput = document.getElementById('currency');
-    const playerName = document.getElementById('player-name');
+    const settingsName = document.getElementById('settings-name');
 
     // US dollars first, then everything else by name.
     currencyInput.append(...[...CURRENCIES].sort((a, b) => (b[0] === 'USD') - (a[0] === 'USD')).map(([code, symbol, name]) =>
@@ -1927,32 +1926,30 @@
     settingsButton.addEventListener('click', () => {
       // Opens even if the money did not load, so logging out always works.
       currencyInput.value = account ? account.currency : 'USD';
-      playerName.value = (account && account.name) || '';
-      settingsSave.disabled = !account;
+      currencyInput.disabled = !account;
+      settingsName.textContent = account ? 'Username: ' + account.name : '';
       settingsMessage.textContent = '';
       settingsBox.hidden = false;
       currencyInput.focus();
     });
-    document.getElementById('settings-cancel').addEventListener('click', () => { settingsBox.hidden = true; });
+    document.getElementById('settings-close').addEventListener('click', () => { settingsBox.hidden = true; });
+    document.getElementById('settings-form').addEventListener('submit', (event) => event.preventDefault());
 
-    document.getElementById('settings-form').addEventListener('submit', async (event) => {
-      event.preventDefault();
+    // Picking a currency saves it right away.
+    currencyInput.addEventListener('change', async () => {
       const player = playerId;
-      settingsSave.disabled = true;
+      currencyInput.disabled = true;
       settingsMessage.textContent = '';
-      const { data, error } = await db.from('players').update({ currency: currencyInput.value, name: playerName.value.trim() || null }).eq('id', player).select('currency, name');
-      settingsSave.disabled = false;
+      const { data, error } = await db.from('players').update({ currency: currencyInput.value }).eq('id', player).select('currency');
       if (player !== playerId) return;
+      currencyInput.disabled = false;
       if (error || !data.length) {
         console.error(error);
-        const code = error && error.code;
-        settingsMessage.textContent = code === '23505' ? 'That player name is taken.'
-          : code === '23514' ? 'Player names need 3 to 20 letters or numbers. Spaces, dots and dashes are fine in the middle.'
-          : 'Could not save. Try again.';
+        currencyInput.value = account.currency;
+        settingsMessage.textContent = 'Could not change the currency. Try again.';
         return;
       }
       setAccount(data[0]);
-      settingsBox.hidden = true;
     });
 
     refreshOwned();
@@ -2064,6 +2061,8 @@
     const loginMessage = document.getElementById('login-message');
     const loginSubmit = document.getElementById('login-submit');
     const loginSwitch = document.getElementById('login-switch');
+    const usernameField = document.getElementById('username-field');
+    const usernameInput = document.getElementById('username');
     const emailInput = document.getElementById('email');
     const passwordInput = document.getElementById('password');
     const logoutButton = document.getElementById('logout');
@@ -2138,9 +2137,19 @@
       creating = !creating;
       loginTitle.textContent = loginSubmit.textContent = creating ? 'Create account' : 'Log in';
       loginSwitch.textContent = creating ? 'I already have an account' : 'Create an account';
+      usernameField.hidden = usernameInput.disabled = !creating;
       passwordInput.autocomplete = creating ? 'new-password' : 'current-password';
       loginMessage.textContent = '';
     });
+
+    // Says what is wrong with a username, or nothing when it can be used.
+    async function usernameProblem(username) {
+      const { data, error } = await db.rpc('check_username', { username });
+      if (error) throw error;
+      if (data === 'taken') return 'That username is taken. Try another one.';
+      if (data !== 'ok') return 'Usernames need 3 to 20 letters or numbers. Spaces, dots and dashes are fine in the middle.';
+      return '';
+    }
 
     loginForm.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -2148,8 +2157,17 @@
       loginSubmit.disabled = loginSwitch.disabled = true;
       const details = { email: emailInput.value.trim(), password: passwordInput.value };
       try {
-        const { data, error } = creating ? await db.auth.signUp(details) : await db.auth.signInWithPassword(details);
-        if (error) loginMessage.textContent = error.message;
+        const username = usernameInput.value.trim();
+        const problem = creating && await usernameProblem(username);
+        if (problem) {
+          loginMessage.textContent = problem;
+          return;
+        }
+        const { data, error } = creating
+          ? await db.auth.signUp({ ...details, options: { data: { username } } })
+          : await db.auth.signInWithPassword(details);
+        // Someone else can take the name at the same moment, so a failed sign-up checks it again.
+        if (error) loginMessage.textContent = (creating && await usernameProblem(username)) || error.message;
         else if (!data.session) loginMessage.textContent = 'Check your email to confirm your account, then log in.';
       } catch (error) {
         console.error(error);
