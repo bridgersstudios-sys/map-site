@@ -58,18 +58,18 @@
     #buildings button { padding: 6px 12px; font-size: 14px; }
     #buildings .top { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--soft); }
     #panel-tabs { display: flex; }
-    #panel-tabs button { flex: 1 1 auto; padding: 9px 6px; border: 0; border-radius: 0; background: var(--surface); color: var(--accent); font-size: 15px; }
+    #panel-tabs button { flex: 1 1 0; padding: 7px 4px; border: 0; border-radius: 0; background: var(--surface); color: var(--accent); font-size: 14px; line-height: 1.2; }
     #panel-tabs button:hover { background: var(--soft); color: var(--accent-strong); }
     #panel-tabs button[aria-pressed="true"] { background: var(--green); color: #fff; }
     #panel-tabs button:focus-visible { outline-offset: -3px; }
-    #deliver-note, #pick-note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 600; }
-    #deliver-note span, #pick-note span { flex: 1; }
+    #deliver-note, #pick-note, #cans-note, #group-note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 600; }
+    #deliver-note span, #pick-note span, #cans-note span, #group-note span { flex: 1; }
     #buildings .top input { padding: 6px 10px; font-size: 14px; }
     #build[aria-pressed="true"] { background: var(--green-dark); border-color: var(--green-dark); }
-    #filters, #customer-filters, #route-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-    #filters button, #customer-filters button, #route-filters button { padding: 4px 14px; border-radius: 999px; }
-    #filters button[aria-pressed="false"], #customer-filters button[aria-pressed="false"], #route-filters button[aria-pressed="false"], #buildings .details, #buildings li .plain { background: var(--surface); color: var(--accent); }
-    #filters button[aria-pressed="false"]:hover, #customer-filters button[aria-pressed="false"]:hover, #route-filters button[aria-pressed="false"]:hover, #buildings .details:hover, #buildings li .plain:hover { background: var(--soft); color: var(--accent-strong); }
+    #filters, #customer-filters, #route-filters, #home-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+    #filters button, #customer-filters button, #route-filters button, #home-filters button { padding: 4px 14px; border-radius: 999px; }
+    #filters button[aria-pressed="false"], #customer-filters button[aria-pressed="false"], #route-filters button[aria-pressed="false"], #home-filters button[aria-pressed="false"], #buildings .details, #buildings li .plain { background: var(--surface); color: var(--accent); }
+    #filters button[aria-pressed="false"]:hover, #customer-filters button[aria-pressed="false"]:hover, #route-filters button[aria-pressed="false"]:hover, #home-filters button[aria-pressed="false"]:hover, #buildings .details:hover, #buildings li .plain:hover { background: var(--soft); color: var(--accent-strong); }
     #owned { height: 190px; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
     #owned > li { padding: 8px 12px; }
     #owned > li + li { border-top: 1px solid var(--line); }
@@ -92,7 +92,7 @@
     /* Small screens have no room for the panel next to a popup, or while picking a spot. */
     @media (max-width: 760px) {
       #buildings.popup-open, .popup-open .leaflet-control-container .leaflet-top { display: none; }
-      #buildings.placing #filters, #buildings.placing #customer-filters, #buildings.placing #route-filters, #buildings.placing #owned { display: none; }
+      #buildings.placing #filters, #buildings.placing #customer-filters, #buildings.placing #route-filters, #buildings.placing #home-filters, #buildings.placing #owned { display: none; }
     }
     @media (max-width: 480px) { #icons li.pack .names { flex-basis: 100% !important; } }
     @media (max-height: 620px) { #owned { height: 110px; } }
@@ -256,6 +256,18 @@
     .dumpster-icon[data-level="waiting"] { color: #7a8580; border-style: dashed; }
     .dumpster-icon[data-level="nearly"] { color: #b86e00; }
     .dumpster-icon[data-level="full"] { color: #c62828; }
+    .dumpster-icon.can { padding: 1px; border-radius: 5px; }
+    .can-pin { display: flex; align-items: center; justify-content: center; border: 2px solid #fff; border-radius: 50%; background: #00703c; color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
+    #owned li.dumpster .vehicle { flex: 1 1 0; }
+    #owned li.dumpster .vehicle svg { width: 16px; }
+    #owned li.dumpster .vehicle ~ .fill-bar { flex: 0 0 70px; }
+    #owned .group { background: var(--soft); }
+    #group-cans { flex: none; }
+    #customer label, #cart-box label, #group-box label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 600; }
+    #cart-box .card { max-width: 440px; }
+    #cart-box select, #group-box select { min-width: 0; }
+    #cart-box p, #group-box p { margin: 0; font-size: 14px; }
+    #cart-box .warning { font-weight: 600; }
     .truck-icon { display: flex; align-items: center; justify-content: center; padding: 2px; border: 2px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--accent); box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
     .truck-icon svg, .truck-icon .truck-image { display: block; width: 100%; height: 100%; }
     /* A player's own picture goes straight on the map, so its see-through parts stay see-through. */
@@ -487,6 +499,7 @@
       <h1 id="customer-address"></h1>
       <p id="customer-busy"></p>
       <ul id="customer-dumpsters"></ul>
+      <label id="customer-group-row">Group <select id="customer-group"></select></label>
       <p id="customer-message" class="form-message" role="alert"></p>
       <button id="customer-empty" type="button">Empty now</button>
       <button id="customer-add" type="button" class="plain">Add a dumpster</button>
@@ -546,19 +559,49 @@
     </form>
   </div>
 
+  <div id="cart-box" class="overlay" role="dialog" aria-modal="true" aria-labelledby="cart-title" hidden>
+    <div class="card">
+      <h1 id="cart-title"></h1>
+      <label>Truck <select id="cart-truck"></select></label>
+      <p id="cart-info" role="status"></p>
+      <p id="cart-last" class="warning">Taking the can back ends this customer's service.</p>
+      <p id="cart-message" class="form-message" role="alert"></p>
+      <button id="cart-send" type="button">Send the truck</button>
+      <button id="cart-back" type="button" class="plain">Back to the map</button>
+      <button id="cart-cancel" type="button" class="plain">Cancel</button>
+    </div>
+  </div>
+
+  <div id="group-box" class="overlay" role="dialog" aria-modal="true" aria-labelledby="group-title" hidden>
+    <form id="group-form" novalidate>
+      <h1 id="group-title"></h1>
+      <p id="group-count"></p>
+      <label id="group-pick-row">Group <select id="group-pick"></select></label>
+      <label id="group-name-row">Name <input id="group-name" type="text" maxlength="60"></label>
+      <p id="group-message" class="form-message" role="alert"></p>
+      <button id="group-save" type="submit">Save group</button>
+      <button id="group-remove" type="button" class="plain">Ungroup</button>
+      <button id="group-cancel" type="button" class="plain">Cancel</button>
+    </form>
+  </div>
+
   <section id="buildings" aria-label="Your buildings, customers and routes" hidden>
     <div id="panel-tabs">
       <button type="button" data-tab="buildings" aria-pressed="true">Buildings</button>
       <button type="button" data-tab="customers" aria-pressed="false">Dumpster customers</button>
+      <button type="button" data-tab="homes" aria-pressed="false">Residential customers</button>
       <button type="button" data-tab="routes" aria-pressed="false">Routes</button>
     </div>
     <div id="deliver-note" hidden><span role="status"></span><button id="deliver-cancel" type="button">Cancel</button></div>
+    <div id="cans-note" hidden><span role="status"></span><button id="cans-next" type="button">Next</button><button id="cans-cancel" type="button">Cancel</button></div>
+    <div id="group-note" hidden><span role="status"></span><button id="group-stop" type="button">Cancel</button></div>
     <div id="pick-note" hidden><span role="status"></span><button id="pick-done" type="button">Done</button></div>
     <div class="top">
       <div id="route-buttons" hidden>
         <button id="send-truck" type="button">Send a truck now</button>
         <button id="new-route" type="button">New route</button>
       </div>
+      <button id="group-cans" type="button" hidden>Group cans</button>
       <button id="build" type="button" aria-pressed="false">New building</button>
       <input id="building-search" type="search" placeholder="Search" aria-label="Search your buildings">
     </div>
@@ -566,6 +609,11 @@
     <div id="customer-filters" role="group" aria-label="Filter the list" hidden>
       <button type="button" data-show="all" aria-pressed="true">Show all</button>
       <button type="button" data-show="customers" aria-pressed="false">Customers</button>
+      <button type="button" data-show="yards" aria-pressed="false">In Yards</button>
+    </div>
+    <div id="home-filters" role="group" aria-label="Filter the list" hidden>
+      <button type="button" data-show="all" aria-pressed="true">Show all</button>
+      <button type="button" data-show="homes" aria-pressed="false">Homes</button>
       <button type="button" data-show="yards" aria-pressed="false">In Yards</button>
     </div>
     <div id="route-filters" role="group" aria-label="Kind of route" hidden>
@@ -973,11 +1021,14 @@
 
     function setPlacing(on) {
       placing = on;
-      if (on) setDelivering(null);
+      if (on) {
+        setDelivering(null);
+        cancelCans();
+        setGrouping(false);
+      }
       buildButton.setAttribute('aria-pressed', String(on));
       buildButton.textContent = on ? 'Click the map' : 'New building';
-      map.getContainer().classList.toggle('placing', on);
-      buildingsPanel.classList.toggle('placing', on);
+      refreshMapMode();
     }
 
     // ---- Vehicles ----
@@ -1992,7 +2043,7 @@
       requestAnimationFrame(() => {
         ownedWaiting = false;
         if (panelTab !== 'buildings') {
-          if (panelTab === 'customers') drawCustomers(); else drawRoutes();
+          if (panelTab === 'customers') drawCustomers(); else if (panelTab === 'homes') drawHomes(); else drawRoutes();
           return;
         }
         for (const button of filterBar.children) {
@@ -2045,7 +2096,7 @@
         row.innerHTML = `<span class="status${empty ? '' : ' ready'}" title="${crewNote(vehicle)}">${crew - empty}/${crew}</span><button type="button" class="vehicle">${vehiclePicture(vehicle)}<span></span></button>`;
         const button = row.querySelector('button');
         button.title = vehicleName(vehicle.type);
-        const out = runsOf(vehicle.id).some((run) => run.leg) || truckTrips(vehicle.id).some((trip) => Date.parse(trip.starts_at) <= serverNow());
+        const out = [...runsOf(vehicle.id), ...cartsOf(vehicle.id)].some((one) => one.leg) || truckTrips(vehicle.id).some((trip) => Date.parse(trip.starts_at) <= serverNow());
         button.querySelector('span').textContent = vehicleLabel(vehicle) + (out ? ' (out)' : '');
         button.addEventListener('click', () => showVehicleDetails(vehicle.id));
         return row;
@@ -2342,6 +2393,10 @@
       if (event.key !== 'Escape') return;
       setPlacing(false);
       setDelivering(null);
+      cancelCans();
+      setGrouping(false);
+      closeCart();
+      closeGroupBox();
       if (draft) closeRoute();
       closeCustomer();
       closeOrder();
@@ -2405,7 +2460,11 @@
     const MAX_DUMPSTERS = 3;
     const DUMPSTER_SVG = '<svg viewBox="0 0 24 18" fill="currentColor" aria-hidden="true"><path d="M1 3l22-2v2.500L1 5.500z"/><path d="M2 6.500h20L20 15H4z"/><circle cx="7" cy="16" r="1.800"/><circle cx="17" cy="16" r="1.800"/></svg>';
 
-    let dumpsterSizes = [];
+    const CAN_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 3h13l3 1.500V7H4z"/><path d="M5 8.500h14L17.500 20H8z"/><circle cx="8" cy="20.500" r="2.500"/></svg>';
+
+    let groups = [];
+    let cartTrips = [];
+    let dumpsterSizes = []; // Size 0 is the trash can for homes.
     let customers = new Map(); // customer id -> { customer, marker }
     let dumpsters = [];
     let trips = [];
@@ -2505,6 +2564,7 @@
       return Math.floor(dumpsterSize(size).pay / 2);
     }
     function fineNote({ size, full_at, fined }) {
+      if (!size) return ''; // Trash cans are not fined yet, because nothing can empty them.
       if (fined) return `You were fined ${formatMoney(fineOf(size))}. It won't be fined again until it's emptied.`;
       return full_at ? `Empty it by ${clock(Date.parse(full_at) + FINE_AFTER)} or pay a ${formatMoney(fineOf(size))} fine.` : '';
     }
@@ -2521,7 +2581,9 @@
       const top = Math.max(...hourly.map(Number));
       const low = Math.min(...hourly.map(Number));
       const time = new Date(now).toLocaleTimeString('en-US', { timeZone: customer.time_zone, hour: 'numeric', minute: '2-digit' });
-      return `It's ${time} there. ` + (speed === top ? 'Peak hours, so dumpsters fill really fast.' : speed === low ? 'Night time, so dumpsters fill slowly.' : 'Regular daytime, so dumpsters fill faster than at night.');
+      return `It's ${time} there. ` + (customer.kind === 'residential'
+        ? speed === top ? 'People are home, so cans fill really fast.' : speed === low ? 'Night time, so cans fill slowly.' : 'Regular daytime, so cans fill faster than at night.'
+        : speed === top ? 'Peak hours, so dumpsters fill really fast.' : speed === low ? 'Night time, so dumpsters fill slowly.' : 'Regular daytime, so dumpsters fill faster than at night.');
     }
 
     function dumpsterBar(dumpster) {
@@ -2586,6 +2648,8 @@
 
     function truckNote(vehicleId) {
       const [run, ...rest] = runsOf(vehicleId);
+      const carts = cartNote(vehicleId);
+      if (carts) return carts;
       if (run) return runNote(run) + (rest.length ? ` ${rest.length} more ${rest.length === 1 ? 'job' : 'jobs'} after this.` : '');
       const list = truckTrips(vehicleId);
       if (!list.length) return '';
@@ -2599,14 +2663,16 @@
       return `${trip.kind === 'deliver' ? 'Driving back' : 'Bringing a dumpster back'}. In the Yard at ${clock(Date.parse(trip.ends_at))}.${more}`;
     }
 
-    function storedIn(yardId) {
+    // Either the dumpsters in a Yard or the trash cans.
+    function storedIn(yardId, cans) {
       const now = serverNow();
-      return dumpsters.filter((one) => one.yard_id === yardId && (one.status === 'yard' ||
+      return dumpsters.filter((one) => one.yard_id === yardId && !one.size === Boolean(cans) && (one.status === 'yard' ||
+        (one.status === 'to_customer' && cartTrips.some((trip) => !trip.leg && trip.cans.includes(one.id))) ||
         (one.status === 'to_customer' && tripOf(one) && Date.parse(tripOf(one).starts_at) > now)));
     }
 
-    function yardRoom(building) {
-      return building.slots * DUMPSTERS_PER_SLOT;
+    function yardRoom(building, cans) {
+      return cans ? 5 + 10 * building.slots : building.slots * DUMPSTERS_PER_SLOT;
     }
 
     function yards() {
@@ -2623,6 +2689,9 @@
       clockGap = time - Date.now();
       dumpsters = state.dumpsters;
       trips = state.trips;
+      groups = state.groups;
+      cartTrips = state.cart_trips;
+      for (const id of cartRoads.keys()) if (!cartTrips.some((one) => one.id === id)) cartRoads.delete(id);
       dumpstersReady = true;
       const ids = new Set(state.customers.map((one) => one.id));
       customers.forEach((entry, id) => {
@@ -2639,7 +2708,7 @@
         const total = formatMoney(state.sold.reduce((sum, one) => sum + one.money, 0));
         news.push(state.sold.length === 1
           ? `There was no room in the Yard, so a ${dumpsterSize(state.sold[0].size).name} was sold for ${total}.`
-          : `There was no room in the Yard, so ${state.sold.length} dumpsters were sold for ${total}.`);
+          : `There was no room in the Yard, so ${state.sold.length} ${kindsOf(state.sold)} were sold for ${total}.`);
       }
       if (state.fines.length) {
         const total = formatMoney(state.fines.reduce((sum, one) => sum + one.money, 0));
@@ -2651,7 +2720,12 @@
       useRouteState(state);
       if (account) setAccount({ money: state.money });
       loadRoads();
+      loadCartRoads();
       redrawDumpsters();
+    }
+
+    function kindsOf(list) {
+      return list.every((one) => !one.size) ? 'trash cans' : list.some((one) => !one.size) ? 'dumpsters and trash cans' : 'dumpsters';
     }
 
     function redrawDumpsters() {
@@ -2820,10 +2894,10 @@
         const back = now >= there;
         return { id: trip.vehicle_id, out: now >= start && now < end, road: roads.get(trip.id), back, part: back ? 1 - (now - there) / (end - there) : (now - start) / (there - start) };
       });
-      runs.forEach((run) => {
+      [...runs, ...cartTrips].forEach((run) => {
         if (!run.leg) return;
         const [start, end] = [Date.parse(run.leg_start), Date.parse(run.leg_end)];
-        drives.push({ id: run.vehicle_id, out: true, road: runRoad(run), back: false, part: (now - start) / (end - start) });
+        drives.push({ id: run.vehicle_id, out: true, road: run.cans ? cartRoad(run) : runRoad(run), back: false, part: (now - start) / (end - start) });
       });
       drives.forEach(({ id, out: driving, road, back, part }) => {
         const vehicle = findVehicle(id);
@@ -2872,7 +2946,8 @@
       }
       // Something was due since the last answer, such as a truck arriving or a fine.
       const times = trips.flatMap((trip) => [trip.starts_at, trip.arrives_at, trip.ends_at]).map((time) => Date.parse(time));
-      dumpsters.forEach((one) => { if (one.full_at && !one.fined) times.push(Date.parse(one.full_at) + FINE_AFTER); });
+      dumpsters.forEach((one) => { if (one.size && one.full_at && !one.fined) times.push(Date.parse(one.full_at) + FINE_AFTER); });
+      cartTrips.forEach((trip) => times.push(Date.parse(trip.leg_end || trip.starts_at)));
       runs.forEach((run) => times.push(Date.parse(run.leg_end || run.starts_at)));
       routes.forEach((route) => times.push(Date.parse(route.next_run_at)));
       const due = times.some((time) => time > stateTime && time <= now);
@@ -2885,14 +2960,16 @@
       const known = customers.get(customer.id);
       if (known) { known.customer = customer; return; }
       const label = document.createElement('span');
-      label.textContent = 'Dumpster customer: ' + customer.address;
-      const marker = L.marker([customer.lat, customer.lng], { icon: L.divIcon({ className: 'dumpster-icon', html: DUMPSTER_SVG, iconSize: [22, 22], iconAnchor: [11, 11] }) })
+      const home = customer.kind === 'residential';
+      label.textContent = (home ? 'Home: ' : 'Dumpster customer: ') + customer.address;
+      const marker = L.marker([customer.lat, customer.lng], { icon: L.divIcon({ className: home ? 'dumpster-icon can' : 'dumpster-icon', html: home ? CAN_SVG : DUMPSTER_SVG, iconSize: home ? [18, 18] : [22, 22], iconAnchor: home ? [9, 9] : [11, 11] }) })
         .bindTooltip(label, { direction: 'bottom', offset: [0, 11] })
         .addTo(map);
       marker.getElement().setAttribute('aria-label', label.textContent);
       marker.on('click', () => {
-        if (picking) { toggleStop(customer.id); return; }
-        if (!delivering) { showCustomerDetails(customer.id); return; }
+        if (grouping || placingCans) return;
+        if (picking && !home) { toggleStop(customer.id); return; }
+        if (!delivering || home) { showCustomerDetails(customer.id); return; }
         const pick = delivering;
         setDelivering(null);
         openOrder({ kind: 'deliver', customer, pick });
@@ -2911,6 +2988,7 @@
 
     // What is happening to a dumpster that isn't just sitting there.
     function dumpsterNote(dumpster) {
+      if (!dumpster.size) return canNote(dumpster);
       const trip = tripOf(dumpster);
       if (!trip || dumpster.status === 'customer') return '';
       const waiting = Date.parse(trip.starts_at) > serverNow();
@@ -2921,7 +2999,7 @@
     function drawCustomers() {
       for (const button of customerFilters.children) button.setAttribute('aria-pressed', String(button.dataset.show === shownCustomers));
       const wanted = buildingSearch.value.trim().toLowerCase();
-      const people = shownCustomers === 'yards' ? [] : [...customers.values()].filter(({ customer }) => customer.address.toLowerCase().includes(wanted));
+      const people = shownCustomers === 'yards' ? [] : [...customers.values()].filter(({ customer }) => customer.kind !== 'residential' && customer.address.toLowerCase().includes(wanted));
       const homes = shownCustomers === 'customers' ? [] : yards().filter(({ building }) => building.name.toLowerCase().includes(wanted));
       const items = [...people.map(({ customer }) => customerItem(customer)), ...homes.map(({ building }) => storageItem(building))];
       if (!items.length) {
@@ -2975,16 +3053,16 @@
 
     let sellAsked = null; // The Sell button that was clicked once: yard id and size.
 
-    function storageItem(building) {
+    function storageItem(building, cans) {
       const entry = buildings.get(building.id);
-      const item = listRow(buildingType('yard').svg, building.name, () => goToBuilding(entry), 'Buy dumpster', () => openShop(building.id));
+      const item = listRow(buildingType('yard').svg, building.name, () => goToBuilding(entry), cans ? 'Buy cans' : 'Buy dumpster', () => openShop(building.id, cans));
       const list = item.querySelector('ul');
-      const stored = storedIn(building.id);
+      const stored = storedIn(building.id, cans);
       const amount = document.createElement('p');
       amount.className = 'tons';
-      amount.textContent = `${stored.length} of ${yardRoom(building)} dumpsters stored`;
+      amount.textContent = `${stored.length} of ${yardRoom(building, cans)} ${cans ? 'trash cans' : 'dumpsters'} stored`;
       list.before(amount);
-      const here = dumpsters.filter((one) => one.yard_id === building.id && one.status === 'yard');
+      const here = dumpsters.filter((one) => one.yard_id === building.id && one.status === 'yard' && !one.size === Boolean(cans));
       list.append(...[...new Set(here.map((one) => one.size))].sort((a, b) => a - b).map((size) => {
         const same = here.filter((one) => one.size === size);
         const key = building.id + size;
@@ -2998,9 +3076,21 @@
           sellAsked = null;
           sellDumpster(same[0].id);
         });
-        row.append(name, smallButton('Deliver', false, () => setDelivering({ size, yard: building.id })), sell);
+        row.append(name, smallButton('Deliver', false, () => (cans ? startCans(building.id) : setDelivering({ size, yard: building.id }))), sell);
         return row;
       }));
+      if (cans) {
+        cartTrips.filter((trip) => trip.kind === 'retrieve' && trip.yard_id === building.id && trip.leg > 1).forEach((trip) => {
+          const row = document.createElement('li');
+          const text = document.createElement('span');
+          const count = trip.leg - 1;
+          text.className = 'note';
+          text.textContent = `${count} on a truck, back ${clock(cartTime(trip, trip.cans.length + 1))}`;
+          row.append(text);
+          list.append(row);
+        });
+        return item;
+      }
       // On a truck, coming back here.
       list.append(...trips.filter((trip) => trip.kind === 'retrieve' && trip.yard_id === building.id)
         .map((trip) => dumpsters.find((one) => one.id === trip.dumpster_id)).filter((one) => one && !one.customer_id).map(dumpsterRow));
@@ -3014,7 +3104,7 @@
       if (player !== playerId) return;
       if (error) {
         console.error(error);
-        showMessage('Could not sell the dumpster. Try again.');
+        showMessage('Could not sell it. Try again.');
         loadDumpsters();
         return;
       }
@@ -3037,9 +3127,12 @@
       buildingSearch.hidden = tab === 'routes';
       filterBar.hidden = !buildingsShown;
       customerFilters.hidden = tab !== 'customers';
+      homeFilters.hidden = document.getElementById('group-cans').hidden = tab !== 'homes';
+      cancelCans();
+      setGrouping(false);
       buildButton.hidden = !buildingsShown;
       buildingSearch.value = '';
-      buildingSearch.placeholder = buildingsShown ? 'Search' : 'Search customers and Yards';
+      buildingSearch.placeholder = buildingsShown || tab === 'homes' ? 'Search' : 'Search customers and Yards';
       buildingSearch.setAttribute('aria-label', buildingsShown ? 'Search your buildings' : 'Search your customers and Yards');
       ownedList.scrollTop = 0;
       refreshOwned();
@@ -3059,11 +3152,11 @@
         map.closePopup();
       }
       delivering = pick;
+      if (pick) cancelCans();
       const note = document.getElementById('deliver-note');
       note.hidden = !pick;
       if (pick) note.querySelector('span').textContent = `Click the map where the ${dumpsterSize(pick.size).name} goes, or click a customer you already have.`;
-      map.getContainer().classList.toggle('placing', Boolean(pick) || placing);
-      buildingsPanel.classList.toggle('placing', Boolean(pick) || placing);
+      refreshMapMode();
     }
     document.getElementById('deliver-cancel').addEventListener('click', () => setDelivering(null));
     map.on('click', async (event) => {
@@ -3112,10 +3205,13 @@
           text.textContent = note;
           row.append(text);
         }
-        if (dumpster.status === 'customer') row.append(smallButton('Retrieve', true, () => openOrder({ kind: 'retrieve', customer, dumpster, last: staying.length === 1 })));
+        if (dumpster.status === 'customer') row.append(smallButton('Retrieve', true, () => (dumpster.size ? openOrder({ kind: 'retrieve', customer, dumpster, last: staying.length === 1 }) : openCart({ kind: 'retrieve', yard: null, homes: [customer] }))));
         return row;
       }));
       document.getElementById('customer-empty').disabled = !here.some((one) => one.filling_since);
+      const home = customer.kind === 'residential';
+      document.getElementById('customer-empty').hidden = document.getElementById('customer-add').hidden = home;
+      if (!customerGroup.disabled) refreshCustomerGroup(customer);
       const add = document.getElementById('customer-add');
       add.disabled = here.length >= MAX_DUMPSTERS;
       add.textContent = here.length >= MAX_DUMPSTERS ? `Has the most dumpsters (${MAX_DUMPSTERS})` : `Add a dumpster (${here.length} of ${MAX_DUMPSTERS})`;
@@ -3145,7 +3241,7 @@
       orderBox.hidden = false;
       if (!retrieving) {
         // Every kind of dumpster in every Yard.
-        const kinds = yards().flatMap(({ building }) => dumpsterSizes.map(({ yards: size, name }) => {
+        const kinds = yards().flatMap(({ building }) => dumpsterSizes.filter((one) => one.yards).map(({ yards: size, name }) => {
           const count = dumpsters.filter((one) => one.yard_id === building.id && one.status === 'yard' && one.size === size).length;
           return count ? [new Option(`${name}, ${building.name} (${count})`, `${size} ${building.id}`)] : [];
         }).flat());
@@ -3286,8 +3382,12 @@
     let dumpsterPurchase = null; // Kept after a failed try, so trying again cannot charge twice.
     let shopBusy = false;
 
-    function openShop(yardId) {
+    let shopCans = false;
+
+    function openShop(yardId, cans) {
       shopYard = yardId;
+      shopCans = Boolean(cans);
+      document.getElementById('shop-title').textContent = cans ? 'Buy trash cans' : 'Buy a dumpster';
       shopMessage.textContent = '';
       shopBox.hidden = false;
       refreshShop();
@@ -3304,15 +3404,16 @@
       const entry = shopYard && buildings.get(shopYard);
       if (!entry) return;
       const { building } = entry;
-      const room = yardRoom(building) - storedIn(building.id).length;
+      const room = yardRoom(building, shopCans) - storedIn(building.id, shopCans).length;
+      const thing = shopCans ? 'trash can' : 'dumpster';
       document.getElementById('shop-room').textContent = room > 0
-        ? `${building.name} has room for ${room} more ${room === 1 ? 'dumpster' : 'dumpsters'}.`
-        : `${building.name} has no room. Each vehicle slot gives room for ${DUMPSTERS_PER_SLOT} dumpsters.`;
-      document.getElementById('shop-list').replaceChildren(...dumpsterSizes.map((size) => {
+        ? `${building.name} has room for ${room} more ${room === 1 ? thing : thing + 's'}.`
+        : `${building.name} has no room. Each ${shopCans ? 'extra ' : ''}vehicle slot gives room for ${shopCans ? 10 : DUMPSTERS_PER_SLOT} ${shopCans ? 'more trash cans' : 'dumpsters'}.`;
+      document.getElementById('shop-list').replaceChildren(...dumpsterSizes.filter((size) => !size.yards === shopCans).map((size) => {
         const row = document.createElement('li');
-        row.innerHTML = DUMPSTER_SVG + '<div></div><button type="button">Buy</button>';
+        row.innerHTML = (shopCans ? CAN_SVG : DUMPSTER_SVG) + '<div></div><button type="button">Buy</button>';
         const short = account && account.money < size.price;
-        const lines = [formatMoney(size.price) + (short ? ' (not enough money)' : ''), `Holds up to ${tons(size.max_lbs)} lbs (${size.max_lbs / 2000} tons)`, `Pays ${formatMoney(size.pay)} each time a full one is emptied`, size.customers].map((text, i) => {
+        const lines = [formatMoney(size.price) + (short ? ' (not enough money)' : ''), `Holds up to ${tons(size.max_lbs)} lbs` + (shopCans ? '' : ` (${size.max_lbs / 2000} tons)`), `Pays ${formatMoney(size.pay)} each time a full one is emptied`, size.customers].map((text, i) => {
           const line = document.createElement('span');
           line.textContent = text;
           if (!i) line.className = 'price';
@@ -3339,8 +3440,8 @@
       if (player !== playerId) return;
       if (error) {
         console.error(error);
-        const reasons = { 'Not enough money': 'You don\'t have enough money.', 'No room in yard': 'This Yard has no room for another dumpster.' };
-        shopMessage.textContent = reasons[error.message] || 'Could not buy the dumpster. Try again.';
+        const reasons = { 'Not enough money': 'You don\'t have enough money.', 'No room in yard': 'This Yard has no room for another one.' };
+        shopMessage.textContent = reasons[error.message] || 'Could not buy it. Try again.';
         refreshShop();
         return;
       }
@@ -3364,6 +3465,7 @@
       closeOrder();
       closeShop();
       clearRoutes();
+      clearHomes();
       showTab('buildings');
     }
 
@@ -3494,7 +3596,7 @@
       if (!items.length) {
         const empty = document.createElement('li');
         empty.className = 'none';
-        empty.textContent = shownRoutes === 'residential' ? 'Residential routes are coming later.'
+        empty.textContent = shownRoutes === 'residential' ? 'Residential routes come next. Rear loaders will empty your trash cans.'
           : 'No routes yet. Send a truck now, or make a route that you approve each day.';
         items.push(empty);
       }
@@ -3735,10 +3837,15 @@
       return Math.max(0, ...dumpstersAt(id).filter((one) => one.filling_since).map(fullness));
     }
 
+    function businesses() {
+      return [...customers.keys()].filter((id) => customers.get(id).customer.kind !== 'residential');
+    }
+
     function refreshRoute() {
       if (!draft) return;
       draft.stops = draft.stops.filter((id) => customers.has(id));
-      const rest = [...customers.keys()].filter((id) => !draft.stops.includes(id)).sort((a, b) => customerLevel(b) - customerLevel(a));
+      const people = businesses();
+      const rest = people.filter((id) => !draft.stops.includes(id)).sort((a, b) => customerLevel(b) - customerLevel(a));
       document.getElementById('route-stops').replaceChildren(...[...draft.stops, ...rest].map((id) => {
         const row = document.createElement('li');
         const button = document.createElement('button');
@@ -3757,9 +3864,9 @@
         row.append(button);
         return row;
       }));
-      document.getElementById('route-count').textContent = customers.size
-        ? `Stops, in order: ${draft.stops.length} of ${Math.min(customers.size, MAX_STOPS)} picked` : 'You have no dumpster customers yet.';
-      document.getElementById('route-tools').hidden = !customers.size;
+      document.getElementById('route-count').textContent = people.length
+        ? `Stops, in order: ${draft.stops.length} of ${Math.min(people.length, MAX_STOPS)} picked` : 'You have no dumpster customers yet.';
+      document.getElementById('route-tools').hidden = !people.length;
       const lbs = draft.stops.flatMap(dumpstersAt).filter((one) => one.filling_since).reduce((sum, one) => sum + Math.floor(fullness(one) * dumpsterSize(one.size).max_lbs), 0);
       const vehicle = findVehicle(routeTruck.value);
       document.getElementById('route-info').textContent = !vehicle ? (draft.mode === 'now' ? 'You need a front loader with a driver.' : 'You need a front loader first. Buy one in a Yard\'s vehicle market.')
@@ -3796,7 +3903,7 @@
     function setPicking(on) {
       picking = on;
       document.getElementById('pick-note').hidden = !on;
-      buildingsPanel.classList.toggle('placing', on || placing || Boolean(delivering));
+      refreshMapMode();
       if (draft) routeBox.hidden = on;
       if (on) {
         map.closePopup();
@@ -3811,7 +3918,7 @@
     document.getElementById('route-pick').addEventListener('click', () => setPicking(true));
     document.getElementById('pick-done').addEventListener('click', () => setPicking(false));
     document.getElementById('route-all').addEventListener('click', () => {
-      for (const id of customers.keys()) if (!draft.stops.includes(id) && draft.stops.length < MAX_STOPS) draft.stops.push(id);
+      for (const id of businesses()) if (!draft.stops.includes(id) && draft.stops.length < MAX_STOPS) draft.stops.push(id);
       refreshRoute();
     });
     // Always goes to the closest stop that is left.
@@ -3914,6 +4021,510 @@
       mended.clear();
       shownRoutes = 'commercial';
       refreshRouteCount();
+    }
+
+    // ---- Residential customers ----
+
+    const CANS_PER_TRIP = 25; // The database checks this too, in start_carts.
+    const homeFilters = document.getElementById('home-filters');
+    const cansNote = document.getElementById('cans-note');
+    const cartBox = document.getElementById('cart-box');
+    const cartTruck = document.getElementById('cart-truck');
+    const cartInfo = document.getElementById('cart-info');
+    const cartMessage = document.getElementById('cart-message');
+    const cartSend = document.getElementById('cart-send');
+    const groupBox = document.getElementById('group-box');
+    const groupPick = document.getElementById('group-pick');
+    const groupName = document.getElementById('group-name');
+    const groupMessage = document.getElementById('group-message');
+    const groupSave = document.getElementById('group-save');
+    const groupRemove = document.getElementById('group-remove');
+    const cartRoads = new Map(); // trip id -> its roads
+    const openGroups = new Set();
+    let shownHomes = 'all';
+
+    async function loadCartRoads() {
+      const player = playerId;
+      const missing = cartTrips.filter((trip) => !cartRoads.has(trip.id)).map((trip) => trip.id);
+      if (!missing.length) return;
+      const { data, error } = await db.from('cart_trips').select('id, roads').in('id', missing);
+      if (player !== playerId) return;
+      if (error) { console.error(error); return; }
+      data.forEach(({ id, roads: found }) => cartRoads.set(id, found));
+      moveTrucks();
+    }
+
+    function cartRoad(trip) {
+      const found = cartRoads.get(trip.id);
+      if (!found || !trip.leg) return null;
+      const i = trip.leg - 1;
+      if (typeof found[i] === 'string') found[i] = measure(readRoad(found[i]));
+      return found[i];
+    }
+
+    // When a cart truck reaches a stop, or home for one more than the last stop.
+    function cartTime(trip, leg) {
+      return Date.parse(trip.leg_end) + trip.seconds.slice(trip.leg, leg).reduce((sum, one) => sum + one, 0) * 1000;
+    }
+
+    function cartsOf(vehicleId) {
+      return cartTrips.filter((trip) => trip.vehicle_id === vehicleId);
+    }
+
+    function cartNote(vehicleId) {
+      const [trip, ...rest] = cartsOf(vehicleId);
+      if (!trip) return '';
+      const more = rest.length ? ` ${rest.length} more ${rest.length === 1 ? 'trip' : 'trips'} after this.` : '';
+      if (!trip.leg) return 'About to leave.' + more;
+      const count = trip.cans.length;
+      const home = `In the Yard at ${clock(cartTime(trip, count + 1))}.`;
+      if (trip.leg > count) return `Driving back. ${home}${more}`;
+      return `${trip.kind === 'deliver' ? 'Delivering' : 'Picking up'} trash cans, stop ${trip.leg} of ${count}. ${home}${more}`;
+    }
+
+    function canNote(can) {
+      const trip = cartTrips.find((one) => one.cans.includes(can.id));
+      if (!trip || can.status === 'customer') return '';
+      if (!trip.leg) return 'Waiting for truck';
+      const stop = trip.cans.indexOf(can.id) + 1;
+      if (can.status === 'to_yard' && !can.customer_id) return `Back ${clock(cartTime(trip, trip.cans.length + 1))}`;
+      return `${can.status === 'to_customer' ? 'Arrives' : 'Pickup'} ${clock(cartTime(trip, stop))}`;
+    }
+
+    // ---- The list ----
+
+    function homesOnly() {
+      return [...customers.values()].map(({ customer }) => customer).filter((one) => one.kind === 'residential');
+    }
+
+    function homeRow(customer) {
+      const [can] = dumpstersAt(customer.id);
+      const row = document.createElement('li');
+      row.className = 'dumpster';
+      const button = document.createElement('button');
+      const name = document.createElement('span');
+      button.type = 'button';
+      button.className = 'vehicle';
+      button.title = customer.address;
+      button.innerHTML = CAN_SVG;
+      name.textContent = customer.address;
+      button.append(name);
+      button.addEventListener('click', () => showCustomerDetails(customer.id));
+      row.append(button);
+      if (can && can.filling_since) row.append(dumpsterBar(can), fillText(can, 'short'));
+      const note = can && canNote(can);
+      if (note) {
+        const text = document.createElement('span');
+        text.className = 'note';
+        text.textContent = note;
+        row.append(text);
+      }
+      return row;
+    }
+
+    function groupItem(group, members, forced) {
+      const open = forced || openGroups.has(group.id);
+      const item = listRow(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${open ? 'M5 9l7 7 7-7' : 'M9 5l7 7-7 7'}"/></svg>`,
+        `${group.name} (${members.length})`, () => {
+          if (openGroups.has(group.id)) openGroups.delete(group.id); else openGroups.add(group.id);
+          refreshOwned();
+        }, 'Edit', () => openGroupBox({ group }));
+      item.classList.add('group');
+      item.querySelector('.go').setAttribute('aria-expanded', String(open));
+      const level = (one) => { const [can] = dumpstersAt(one.id); return can && can.filling_since ? fullness(can) : -1; };
+      const sorted = [...members].sort((a, b) => level(b) - level(a));
+      // Closed groups only show their fullest can.
+      item.querySelector('ul').append(...(open ? sorted : sorted.slice(0, 1)).map(homeRow));
+      return item;
+    }
+
+    function drawHomes() {
+      for (const button of homeFilters.children) button.setAttribute('aria-pressed', String(button.dataset.show === shownHomes));
+      const wanted = buildingSearch.value.trim().toLowerCase();
+      const all = shownHomes === 'yards' ? [] : homesOnly();
+      const fits = (text) => text.toLowerCase().includes(wanted);
+      const items = [];
+      groups.forEach((group) => {
+        const members = all.filter((one) => one.group_id === group.id);
+        const found = fits(group.name) ? members : members.filter((one) => fits(one.address));
+        if (found.length) items.push(groupItem(group, found, Boolean(wanted) && !fits(group.name)));
+      });
+      const loose = all.filter((one) => !groups.some((group) => group.id === one.group_id) && fits(one.address));
+      if (loose.length) {
+        const item = document.createElement('li');
+        const list = document.createElement('ul');
+        list.append(...loose.map(homeRow));
+        item.append(list);
+        items.push(item);
+      }
+      if (shownHomes !== 'homes') items.push(...yards().filter(({ building }) => fits(building.name)).map(({ building }) => storageItem(building, true)));
+      if (!items.length) {
+        const empty = document.createElement('li');
+        empty.className = 'none';
+        empty.textContent = wanted && (homesOnly().length || yards().length) ? 'Nothing matches.'
+          : shownHomes === 'homes' ? 'You have no homes yet. Click Deliver next to the trash cans in one of your Yards.' : 'You need a Yard before you can buy trash cans.';
+        items.push(empty);
+      }
+      ownedList.replaceChildren(...items);
+      updateFills();
+    }
+
+    homeFilters.addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      shownHomes = button.dataset.show;
+      ownedList.scrollTop = 0;
+      refreshOwned();
+    });
+
+    // ---- Placing cans ----
+
+    let placingCans = null; // { yard, most, homes } while clicking spots. Each home has a pin.
+    const addressLine = []; // The address service allows about one question a second.
+    let askingAddress = false;
+
+    async function askAddresses() {
+      if (askingAddress) return;
+      askingAddress = true;
+      while (addressLine.length) {
+        const home = addressLine.shift();
+        if (!home.gone) {
+          home.address = await findAddress(home);
+          if (cart && cart.homes.includes(home)) refreshCart();
+          await new Promise((done) => { setTimeout(done, 1100); });
+        }
+      }
+      askingAddress = false;
+    }
+
+    function dropPins(homes) {
+      homes.forEach((home) => {
+        home.gone = true;
+        if (home.pin) home.pin.remove();
+      });
+    }
+
+    function setPlacingCans(next) {
+      if (next) {
+        setPlacing(false);
+        setDelivering(null);
+        setGrouping(false);
+        map.closePopup();
+      }
+      placingCans = next;
+      cansNote.hidden = !next;
+      refreshPins();
+      refreshMapMode();
+    }
+
+    function refreshPins() {
+      if (!placingCans) return;
+      const { homes, most } = placingCans;
+      homes.forEach((home, i) => { home.pin.getElement().textContent = i + 1; });
+      cansNote.querySelector('span').textContent = homes.length >= most
+        ? `All ${most} placed. ${most === CANS_PER_TRIP ? 'That\'s a full truck. ' : ''}Click a number to remove it.`
+        : `Click the map where each can goes. ${homes.length} of ${most} placed.${homes.length ? ' Click a number to remove it.' : ''}`;
+      document.getElementById('cans-next').disabled = !homes.length;
+    }
+
+    function startCans(yardId) {
+      const count = dumpsters.filter((one) => one.yard_id === yardId && one.status === 'yard' && !one.size).length;
+      setPlacingCans({ yard: yardId, most: Math.min(count, CANS_PER_TRIP), homes: [] });
+    }
+
+    map.on('click', (event) => {
+      if (!placingCans || placingCans.homes.length >= placingCans.most) return;
+      const spot = event.latlng.wrap();
+      const { homes } = placingCans;
+      const home = { id: crypto.randomUUID(), lat: spot.lat, lng: spot.lng, address: null };
+      home.pin = L.marker(spot, { icon: L.divIcon({ className: 'can-pin', iconSize: [24, 24], iconAnchor: [12, 12] }), zIndexOffset: 1000 }).addTo(map);
+      home.pin.on('click', () => {
+        if (!placingCans) return;
+        dropPins([home]);
+        homes.splice(homes.indexOf(home), 1);
+        refreshPins();
+      });
+      homes.push(home);
+      addressLine.push(home);
+      askAddresses();
+      refreshPins();
+    });
+
+    function cancelCans() {
+      if (placingCans) dropPins(placingCans.homes);
+      setPlacingCans(null);
+    }
+    document.getElementById('cans-cancel').addEventListener('click', cancelCans);
+    document.getElementById('cans-next').addEventListener('click', () => {
+      const from = placingCans;
+      setPlacingCans(null);
+      openCart({ kind: 'deliver', yard: from.yard, homes: from.homes, from });
+    });
+
+    // ---- Sending a cart truck ----
+
+    let cart = null; // { kind, yard, homes, from, id, trip }
+
+    function openCart(details) {
+      cart = { ...details, id: crypto.randomUUID(), trip: null, sending: false };
+      const count = cart.homes.length;
+      document.getElementById('cart-title').textContent = cart.kind === 'deliver' ? `Deliver ${count} trash ${count === 1 ? 'can' : 'cans'}` : 'Retrieve the trash can';
+      document.getElementById('cart-back').hidden = cart.kind !== 'deliver';
+      document.getElementById('cart-last').hidden = cart.kind === 'deliver';
+      cartMessage.textContent = '';
+      const trucks = [...vehicles.values()].flatMap((parked) => [...parked.values()])
+        .filter((one) => (vehicleType(one.type) || {}).category === 'cart_delivery' && !emptySeats(one) && buildings.has(one.building_id) && (!cart.yard || one.building_id === cart.yard))
+        .sort((a, b) => cartsOf(a.id).length - cartsOf(b.id).length);
+      cartTruck.replaceChildren(...trucks.map((one) => new Option(`${vehicleLabel(one)}, ${buildings.get(one.building_id).building.name} (${cartsOf(one.id).length ? 'out, goes after' : 'ready'})`, one.id)));
+      cartBox.hidden = false;
+      planCart();
+      document.getElementById('cart-cancel').focus();
+    }
+
+    function closeCart() {
+      cartBox.hidden = true;
+      if (cart && cart.kind === 'deliver') dropPins(cart.homes);
+      cart = null;
+    }
+
+    async function planCart() {
+      const mine = cart;
+      mine.trip = null;
+      mine.info = 'Finding the way...';
+      refreshCart();
+      const vehicle = findVehicle(cartTruck.value);
+      const yard = vehicle && buildings.get(vehicle.building_id).building;
+      if (!vehicle) {
+        mine.info = mine.kind === 'deliver' ? 'This Yard needs a Cart Delivery Truck with a driver.' : 'You need a Cart Delivery Truck with a driver.';
+      } else if (mine.homes.some((home) => apart(home, yard) > 160934)) {
+        mine.info = `Every home has to be within 100 miles of ${yard.name}.`;
+      } else {
+        // Always goes to the closest home that is left.
+        const left = [...mine.homes];
+        const order = [];
+        for (let from = yard; left.length; from = order[order.length - 1]) {
+          left.sort((a, b) => apart(a, from) - apart(b, from));
+          order.push(left.shift());
+        }
+        try {
+          const legs = await findLegs([yard, ...order, yard]);
+          if (cart !== mine || cartTruck.value !== vehicle.id) return;
+          mine.trip = { order, seconds: legs.map((leg) => leg.seconds), roads: legs.map((leg) => leg.road) };
+          const total = mine.trip.seconds.reduce((sum, one) => sum + one, 0);
+          mine.info = `${howLong(total)} for the whole trip` + (cartsOf(vehicle.id).length ? ', after the trips it already has.' : `. Back around ${clock(serverNow() + total * 1000)}.`);
+          if (mine.kind === 'retrieve') mine.info += ` If ${yard.name} has no room when it gets back, the can is sold for ${formatMoney(Math.floor(dumpstersAt(mine.homes[0].id)[0].paid / 2))}.`;
+        } catch (error) {
+          console.error(error);
+          mine.info = error.noRoad ? 'There\'s no road to one of those spots.' : 'Could not get directions. Try again in a moment.';
+        }
+      }
+      if (cart === mine) refreshCart();
+    }
+    cartTruck.addEventListener('change', planCart);
+
+    function refreshCart() {
+      if (!cart) return;
+      const waiting = cart.homes.filter((home) => !home.address).length;
+      cartInfo.textContent = cart.info + (waiting ? ` Looking up ${waiting} ${waiting === 1 ? 'address' : 'addresses'}...` : '');
+      cartSend.disabled = !cart.trip || cart.sending || waiting > 0;
+      cartTruck.disabled = cart.sending;
+    }
+
+    document.getElementById('cart-cancel').addEventListener('click', closeCart);
+    document.getElementById('cart-back').addEventListener('click', () => {
+      const { from } = cart;
+      cart = null;
+      cartBox.hidden = true;
+      setPlacingCans(from);
+    });
+
+    const CART_PROBLEMS = {
+      'Truck needs a driver': 'That truck needs a driver first.',
+      'Not enough cans': 'That Yard doesn\'t have that many trash cans anymore.',
+      'Truck has too much to do': 'That truck already has 20 trips waiting.',
+      'Can is not at a home': 'That trash can is already being picked up.'
+    };
+
+    cartSend.addEventListener('click', async () => {
+      const mine = cart;
+      const player = playerId;
+      const { order, seconds, roads: legRoads } = mine.trip;
+      const truck = cartTruck.value;
+      mine.sending = true;
+      cartMessage.textContent = '';
+      refreshCart();
+      const { data, error } = mine.kind === 'deliver'
+        ? await db.rpc('send_cans', { trip_id: mine.id, truck_id: truck, homes: order.map(({ id, address, lat, lng }) => ({ id, address, lat, lng })), legs: seconds, leg_roads: legRoads })
+        : await db.rpc('retrieve_cans', { trip_id: mine.id, truck_id: truck, can_ids: order.map(({ id }) => dumpstersAt(id)[0].id), legs: seconds, leg_roads: legRoads });
+      if (player !== playerId) return;
+      mine.sending = false;
+      if (error) {
+        console.error(error);
+        if (cart === mine) {
+          cartMessage.textContent = CART_PROBLEMS[error.message] || 'Could not send the truck. Try again.';
+          refreshCart();
+        }
+        return;
+      }
+      cartRoads.set(mine.id, [...legRoads]);
+      if (cart === mine) closeCart();
+      useDumpsterState(data);
+    });
+
+    // ---- Groups ----
+
+    let grouping = false;
+    let boxStart = null;
+    let boxShape = null;
+    let grouped = null; // What the group box is working on: { homes } from the map, or { group }.
+
+    function setGrouping(on, note) {
+      grouping = on;
+      boxStart = null;
+      if (boxShape) boxShape.remove();
+      boxShape = null;
+      if (on) {
+        setPlacing(false);
+        setDelivering(null);
+        cancelCans();
+        map.closePopup();
+        map.dragging.disable();
+      } else {
+        map.dragging.enable();
+      }
+      const box = document.getElementById('group-note');
+      box.hidden = !on;
+      box.querySelector('span').textContent = note || 'Drag a box on the map around the trash cans to group.';
+      refreshMapMode();
+    }
+    document.getElementById('group-cans').addEventListener('click', () => setGrouping(!grouping));
+    document.getElementById('group-stop').addEventListener('click', () => setGrouping(false));
+
+    const mapElement = map.getContainer();
+    mapElement.addEventListener('pointerdown', (event) => {
+      if (!grouping || event.button || event.target.closest('.leaflet-control')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      boxStart = map.mouseEventToLatLng(event);
+      mapElement.setPointerCapture(event.pointerId);
+    }, true);
+    mapElement.addEventListener('pointermove', (event) => {
+      if (!grouping || !boxStart) return;
+      const shape = L.latLngBounds(boxStart, map.mouseEventToLatLng(event));
+      if (boxShape) boxShape.setBounds(shape);
+      else boxShape = L.rectangle(shape, { color: '#00703c', weight: 3, dashArray: '6 6', fillOpacity: 0.15, interactive: false }).addTo(map);
+    });
+    mapElement.addEventListener('pointerup', () => {
+      if (!grouping || !boxStart) return;
+      const shape = boxShape && boxShape.getBounds();
+      boxStart = null;
+      if (!shape) return;
+      const homes = homesOnly().filter((one) => shape.contains([one.lat, one.lng])).map((one) => one.id);
+      if (!homes.length) {
+        setGrouping(true, 'There were no trash cans in that box. Try again.');
+        return;
+      }
+      setGrouping(false);
+      openGroupBox({ homes });
+    });
+    mapElement.addEventListener('pointercancel', () => { if (grouping) setGrouping(true); });
+
+    function openGroupBox(work) {
+      grouped = { ...work, id: work.group ? work.group.id : crypto.randomUUID(), asked: false };
+      const editing = Boolean(work.group);
+      document.getElementById('group-title').textContent = editing ? 'Edit group' : 'Group trash cans';
+      document.getElementById('group-count').textContent = editing
+        ? 'To add more cans, drag a box around them and pick this group.' : `${work.homes.length} trash ${work.homes.length === 1 ? 'can' : 'cans'} picked.`;
+      document.getElementById('group-pick-row').hidden = editing || !groups.length;
+      groupPick.replaceChildren(new Option('New group', ''), ...groups.map((group) => new Option(group.name, group.id)));
+      groupName.value = editing ? work.group.name : '';
+      groupRemove.hidden = !editing;
+      groupRemove.textContent = 'Ungroup';
+      groupMessage.textContent = '';
+      groupBox.hidden = false;
+      pickedGroup();
+      groupName.focus();
+    }
+
+    function closeGroupBox() {
+      groupBox.hidden = true;
+      grouped = null;
+    }
+    document.getElementById('group-cancel').addEventListener('click', closeGroupBox);
+
+    function pickedGroup() {
+      document.getElementById('group-name-row').hidden = Boolean(groupPick.value);
+      groupSave.textContent = groupPick.value ? 'Add to group' : 'Save group';
+    }
+    groupPick.addEventListener('change', pickedGroup);
+
+    async function saveGroup(id, name, homes, say) {
+      const player = playerId;
+      groupSave.disabled = groupRemove.disabled = true;
+      const { data, error } = await db.rpc('save_group', { to_group: id, group_name: name, homes });
+      groupSave.disabled = groupRemove.disabled = false;
+      if (player !== playerId) return false;
+      if (error) {
+        console.error(error);
+        say.textContent = 'Could not save the group. Try again.';
+        return false;
+      }
+      useDumpsterState(data);
+      return true;
+    }
+
+    document.getElementById('group-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (groupSave.disabled) return;
+      const known = groups.find((group) => group.id === groupPick.value);
+      const name = known ? known.name : groupName.value.trim();
+      groupMessage.textContent = name ? '' : 'Give the group a name.';
+      if (!name) return;
+      const mine = grouped;
+      if (await saveGroup(known ? known.id : mine.id, name, mine.homes || [], groupMessage) && grouped === mine) {
+        closeGroupBox();
+        if (panelTab !== 'homes') showTab('homes');
+      }
+    });
+    groupRemove.addEventListener('click', async () => {
+      const mine = grouped;
+      if (await saveGroup(null, null, homesOnly().filter((one) => one.group_id === mine.id).map((one) => one.id), groupMessage) && grouped === mine) closeGroupBox();
+    });
+
+    const customerGroup = document.getElementById('customer-group');
+    function refreshCustomerGroup(customer) {
+      document.getElementById('customer-group-row').hidden = customer.kind !== 'residential' || !groups.length;
+      customerGroup.replaceChildren(new Option('No group', ''), ...groups.map((group) => new Option(group.name, group.id)));
+      customerGroup.value = customer.group_id || '';
+    }
+    customerGroup.addEventListener('change', async () => {
+      const id = openCustomer;
+      const group = groups.find((one) => one.id === customerGroup.value);
+      customerGroup.disabled = true;
+      customerMessage.textContent = '';
+      await saveGroup(group ? group.id : null, group ? group.name : null, [id], customerMessage);
+      customerGroup.disabled = false;
+      refreshCustomer();
+    });
+
+    // The map shows a cross while it is waiting for a click or a box.
+    function refreshMapMode() {
+      const waiting = placing || Boolean(delivering) || Boolean(placingCans) || grouping;
+      mapElement.classList.toggle('placing', waiting);
+      buildingsPanel.classList.toggle('placing', waiting || picking);
+    }
+
+    function clearHomes() {
+      cancelCans();
+      closeCart();
+      closeGroupBox();
+      setGrouping(false);
+      addressLine.length = 0;
+      groups = [];
+      cartTrips = [];
+      cartRoads.clear();
+      openGroups.clear();
+      shownHomes = 'all';
     }
 
     // ---- Settings ----
@@ -4139,6 +4750,10 @@
           if (playerId === id) showEmployee(change.new);
         })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'trips', filter: 'owner_id=eq.' + id }, dumpstersChanged)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'cart_trips', filter: 'owner_id=eq.' + id }, dumpstersChanged)
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'cart_trips', filter: 'owner_id=eq.' + id }, dumpstersChanged)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'customer_groups', filter: 'owner_id=eq.' + id }, dumpstersChanged)
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'customer_groups', filter: 'owner_id=eq.' + id }, dumpstersChanged)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'runs', filter: 'owner_id=eq.' + id }, dumpstersChanged)
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'runs', filter: 'owner_id=eq.' + id }, dumpstersChanged)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'routes', filter: 'owner_id=eq.' + id }, dumpstersChanged)
