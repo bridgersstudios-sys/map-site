@@ -330,6 +330,7 @@
     #owned .arrow { flex: none; padding: 6px; background: none; color: var(--accent); }
     #owned .arrow:hover { background: var(--soft-hover); color: var(--accent-strong); }
     #owned .arrow svg { display: block; width: 18px; }
+    #owned .eye[aria-pressed="true"] { border-color: #1565e8; background: #1565e8; color: #fff; }
     #owned .run { background: var(--soft); }
     #owned .tons.now { color: var(--accent-strong); font-weight: 600; }
     #owned p { margin-block: 2px; }
@@ -1529,6 +1530,7 @@
     let waitingHomes = new Map(); // customer id -> the task that brings it something
     let taskAsked = null; // The task whose Cancel was clicked once.
     let taskBusy = false;
+    let viewedGroup = null; // The group picked with its eye button.
 
     // Only for showing. The database works out the real amount in private.refund, so change both together.
     // Vehicles and buildings give their full price back in the first 24 hours, and two thirds after that.
@@ -3879,6 +3881,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       buildingSearch.hidden = tab === 'routes' || tab === 'tasks';
       buildingSearch.parentElement.hidden = tab === 'tasks';
       taskAsked = null;
+      if (tab !== 'homes') viewedGroup = null;
       filterBar.hidden = !buildingsShown;
       customerFilters.hidden = tab !== 'customers';
       homeFilters.hidden = document.getElementById('group-cans').hidden = document.getElementById('remove-cans').hidden = tab !== 'homes';
@@ -5211,9 +5214,28 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       return picking && Boolean(draft) && draft.kind === 'residential';
     }
 
+    // The group whose cans are blue: the one that gets more cans, or the one the player is looking at.
+    function coloredGroup() {
+      if (grouping) return grouping.id;
+      return !picking && groupNames.has(viewedGroup) ? viewedGroup : null;
+    }
+
+    function viewGroup(id) {
+      setGrouping(false);
+      viewedGroup = viewedGroup === id ? null : id;
+      refreshMapMode();
+      markCans();
+      refreshOwned();
+      if (!viewedGroup) return;
+      foldPanel(true);
+      const bounds = L.latLngBounds(homesOnly().filter((one) => one.group_id === id).map((one) => [one.lat, one.lng]));
+      // Only moves the map when the group can't be seen.
+      if (map.getZoom() <= FAR_ZOOM || !map.getBounds().contains(bounds.getCenter())) map.fitBounds(bounds, { padding: [80, 80], maxZoom: 18 });
+    }
+
     function markCans() {
       // While adding to a group, its cans are colored and cans of other groups are gray.
-      const adding = grouping && grouping.id;
+      const adding = coloredGroup();
       const removing = grouping && grouping.remove;
       const picked = new Set(adding ? groupMembers(adding) : removing ? grouping.ids : pickingCans() ? draft.stops : []);
       const taken = (id) => { const { group_id: group } = customers.get(id).customer; return group !== adding && groupNames.has(group); };
@@ -5528,10 +5550,20 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const add = document.createElement('button');
       add.type = 'button';
       add.className = 'details add';
-      add.textContent = 'Add cans';
+      add.textContent = 'Add';
       add.setAttribute('aria-label', `Add cans to ${group.name}`);
       add.addEventListener('click', () => startAdding(group));
       item.querySelector('.details').before(add);
+      const viewed = viewedGroup === group.id;
+      const eye = document.createElement('button');
+      eye.type = 'button';
+      eye.className = 'arrow eye';
+      eye.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.600-6.500 10-6.500S22 12 22 12s-3.600 6.500-10 6.500S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+      eye.title = viewed ? 'Stop showing this group' : 'Show this group on the map: blue is in it, gray is in other groups';
+      eye.setAttribute('aria-label', `Show ${group.name} on the map`);
+      eye.setAttribute('aria-pressed', String(viewed));
+      eye.addEventListener('click', () => viewGroup(group.id));
+      add.before(eye);
       item.classList.add('group');
       item.querySelector('.go').setAttribute('aria-expanded', String(open));
       const sorted = members.map((one) => ({ one, level: canLevel([one.id]) })).sort((a, b) => b.level - a.level).map(({ one }) => one);
@@ -6188,7 +6220,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       mapElement.classList.toggle('placing', waiting);
       mapElement.classList.toggle('picking', picking);
       mapElement.classList.toggle('removing', Boolean(grouping && grouping.remove));
-      mapElement.classList.toggle('adding', Boolean(grouping && grouping.id));
+      mapElement.classList.toggle('adding', Boolean(coloredGroup()));
       buildingsPanel.classList.toggle('placing', waiting || picking);
     }
 
