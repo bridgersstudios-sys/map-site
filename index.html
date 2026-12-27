@@ -16,8 +16,8 @@
     button:hover { background: var(--green-dark); border-color: var(--green-dark); }
     button:disabled { opacity: .6; cursor: default; }
     input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #8fd0ab; outline-offset: 1px; }
-    #search button, #login-switch, #settings-cancel, #logout, #market-close { background: #fff; color: var(--green); }
-    #search button:hover, #login-switch:hover, #settings-cancel:hover, #logout:hover, #market-close:hover, .map-toggle:hover { background: var(--green-light); color: var(--green-dark); }
+    #search button, #login-switch, #settings-cancel, #logout, #market-close, #vehicle .plain { background: #fff; color: var(--green); }
+    #search button:hover, #login-switch:hover, #settings-cancel:hover, #logout:hover, #market-close:hover, #vehicle .plain:hover, .map-toggle:hover { background: var(--green-light); color: var(--green-dark); }
     #map .leaflet-bar a { color: var(--green); }
     #map .leaflet-bar a:hover { background: var(--green-light); }
     #message { margin: 0; padding: 10px; color: #b00020; }
@@ -51,6 +51,9 @@
     #owned ul { margin: 4px 0 0; padding: 0 0 0 4px; list-style: none; }
     #owned ul li { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 14px; }
     #owned ul svg { flex: none; width: 34px; color: var(--green); }
+    #owned .vehicle { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 2px 4px; border: 0; background: none; color: inherit; font-weight: 400; text-align: left; }
+    #owned .vehicle:hover { background: var(--green-light); color: var(--green-dark); }
+    #owned .vehicle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #owned .status { flex: none; min-width: 26px; padding: 1px 6px; border-radius: 6px; background: #d9dedb; color: #44504a; font-size: 12px; font-weight: 700; text-align: center; }
     #owned .none { color: #4d6b5a; font-size: 14px; }
     /* Small screens have no room for the panel next to a popup, or while picking a spot. */
@@ -74,6 +77,19 @@
     .overlay { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 45, 24, .65); }
     .overlay form, .overlay .card { flex-direction: column; gap: 12px; width: 100%; max-width: 340px; padding: 24px; border-radius: 12px; background: #fff; }
     .overlay .card { display: flex; max-height: 100%; overflow-y: auto; }
+    #vehicle .title { display: flex; align-items: center; gap: 12px; }
+    #vehicle .title > div { flex: 1; min-width: 0; }
+    #vehicle h1 { overflow-wrap: anywhere; }
+    #vehicle p { margin: 0; font-size: 14px; }
+    #vehicle-picture svg { display: block; width: 84px; color: var(--green); }
+    #vehicle .small { padding: 6px 12px; font-size: 14px; }
+    #vehicle form { flex-direction: row; flex-wrap: wrap; gap: 8px; max-width: none; padding: 0; }
+    #vehicle form input { flex: 1 1 100%; }
+    #vehicle .home { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+    #vehicle .home button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #vehicle-confirm { display: flex; flex-direction: column; gap: 10px; }
+    #vehicle .choice { display: flex; gap: 8px; }
+    #vehicle .choice button { flex: 1; }
     #market .card { max-width: 420px; }
     #market p { margin: 0; font-size: 14px; }
     #market ul { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
@@ -100,7 +116,9 @@
     .building-panel .plain:hover { background: var(--green-light); color: var(--green-dark); }
     .building-panel .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: 150px; margin: 6px 0 0; padding: 0; overflow-y: auto; list-style: none; }
     .building-panel .slots li { padding: 12px 0; border: 2px dashed #9cc7af; border-radius: 8px; color: #4d6b5a; font-size: 12px; text-align: center; }
-    .building-panel .slots li.filled { padding: 6px 2px; border-style: solid; border-color: var(--green); background: var(--green-light); color: var(--green-dark); font-weight: 600; line-height: 1.15; }
+    .building-panel .slots button { width: 100%; height: 100%; padding: 6px 2px; border: 0; background: none; color: inherit; font-size: 12px; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; }
+    .building-panel .slots button:hover { background: #cfe8da; }
+    .building-panel .slots li.filled { padding: 0; border-style: solid; border-color: var(--green); background: var(--green-light); color: var(--green-dark); font-weight: 600; line-height: 1.15; }
     .building-panel .slots svg { display: block; width: 44px; margin: 0 auto 3px; }
     .building-panel .error { color: #b00020; }
     .building-panel .error:empty { display: none; }
@@ -158,6 +176,32 @@
       <ul id="market-list"></ul>
       <p id="market-message" class="form-message" role="alert"></p>
       <button id="market-close" type="button">Close</button>
+    </div>
+  </div>
+
+  <div id="vehicle" class="overlay" role="dialog" aria-modal="true" aria-labelledby="vehicle-name" hidden>
+    <div class="card">
+      <div class="title">
+        <span id="vehicle-picture"></span>
+        <div><h1 id="vehicle-name"></h1><p id="vehicle-type"></p></div>
+        <button id="vehicle-edit" type="button" class="small plain">Rename</button>
+      </div>
+      <form id="vehicle-rename" hidden>
+        <input id="vehicle-new-name" type="text" maxlength="60" aria-label="New vehicle name" required>
+        <button id="vehicle-save" type="submit" class="small">Save</button>
+        <button id="vehicle-cancel" type="button" class="small plain">Cancel</button>
+      </form>
+      <div class="home">Belongs to <button id="vehicle-home" type="button" class="small plain"></button></div>
+      <p id="vehicle-message" class="form-message" role="alert"></p>
+      <button id="vehicle-sell" type="button"></button>
+      <div id="vehicle-confirm" hidden>
+        <p id="vehicle-question"></p>
+        <div class="choice">
+          <button id="vehicle-yes" type="button">Yes, sell it</button>
+          <button id="vehicle-no" type="button" class="plain">Keep it</button>
+        </div>
+      </div>
+      <button id="vehicle-close" type="button" class="plain">Close</button>
     </div>
   </div>
 
@@ -479,6 +523,7 @@
       account = changes && { ...account, ...changes };
       moneyText.hidden = !account;
       const total = account ? formatMoney(account.money) : '';
+      refreshVehicle();
       moneyText.textContent = !account || total.startsWith(account.currency) ? total : total + ' ' + account.currency;
       buildings.forEach((entry) => entry.refreshPrice());
       refreshMarket();
@@ -537,12 +582,143 @@
       return [...(vehicles.get(buildingId) || new Map()).values()].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
     }
 
+    function vehicleLabel(vehicle) {
+      return vehicle.name || vehicleName(vehicle.type);
+    }
+
+    function findVehicle(id) {
+      for (const parked of vehicles.values()) if (parked.has(id)) return parked.get(id);
+      return null;
+    }
+
+    function removeVehicle(id) {
+      const vehicle = findVehicle(id);
+      if (!vehicle) return;
+      vehicles.get(vehicle.building_id).delete(id);
+      if (openVehicle === id) closeVehicle();
+      const entry = buildings.get(vehicle.building_id);
+      if (entry) entry.refresh();
+    }
+
+    function goToBuilding(entry) {
+      map.closePopup();
+      map.setView(entry.marker.getLatLng(), 17);
+    }
+
     function showVehicle(vehicle) {
       if (!vehicles.has(vehicle.building_id)) vehicles.set(vehicle.building_id, new Map());
       vehicles.get(vehicle.building_id).set(vehicle.id, vehicle);
       const entry = buildings.get(vehicle.building_id);
       if (entry) entry.refresh();
+      refreshVehicle();
     }
+
+    // ---- Vehicle details ----
+
+    const vehicleBox = document.getElementById('vehicle');
+    const vehicleMessage = document.getElementById('vehicle-message');
+    const vehicleTitle = vehicleBox.querySelector('.title');
+    const vehicleRename = document.getElementById('vehicle-rename');
+    const vehicleNewName = document.getElementById('vehicle-new-name');
+    const vehicleSave = document.getElementById('vehicle-save');
+    const vehicleSell = document.getElementById('vehicle-sell');
+    const vehicleConfirm = document.getElementById('vehicle-confirm');
+    const vehicleYes = document.getElementById('vehicle-yes');
+    let openVehicle = null; // The id of the vehicle being shown.
+
+    // Only for showing. The database works out the real amount in sell_vehicle, so change both together.
+    function sellPrice(vehicle) {
+      return Math.floor((vehicle.paid || 0) / 2);
+    }
+
+    function vehicleMode(mode) {
+      vehicleTitle.hidden = mode === 'rename';
+      vehicleRename.hidden = mode !== 'rename';
+      vehicleSell.hidden = mode === 'sell';
+      vehicleConfirm.hidden = mode !== 'sell';
+      vehicleMessage.textContent = '';
+    }
+
+    function showVehicleDetails(id) {
+      openVehicle = id;
+      vehicleMode('view');
+      vehicleBox.hidden = false;
+      refreshVehicle();
+      document.getElementById('vehicle-close').focus();
+    }
+
+    function closeVehicle() {
+      vehicleBox.hidden = true;
+      openVehicle = null;
+    }
+
+    function refreshVehicle() {
+      const vehicle = openVehicle && findVehicle(openVehicle);
+      if (!vehicle) return;
+      const home = buildings.get(vehicle.building_id);
+      const price = sellPrice(vehicle);
+      document.getElementById('vehicle-picture').innerHTML = truckPicture(vehicle.type);
+      document.getElementById('vehicle-name').textContent = vehicleLabel(vehicle);
+      document.getElementById('vehicle-type').textContent = vehicleName(vehicle.type);
+      document.getElementById('vehicle-home').textContent = home ? home.building.name : '';
+      vehicleSell.textContent = 'Sell for ' + formatMoney(price);
+      document.getElementById('vehicle-question').textContent = price
+        ? `Sell ${vehicleLabel(vehicle)} for ${formatMoney(price)}? You can't undo this.`
+        : `${vehicleLabel(vehicle)} was free, so you won't get any money for it. Sell it anyway? You can't undo this.`;
+    }
+
+    document.getElementById('vehicle-close').addEventListener('click', closeVehicle);
+    document.getElementById('vehicle-home').addEventListener('click', () => {
+      const vehicle = findVehicle(openVehicle);
+      const home = vehicle && buildings.get(vehicle.building_id);
+      closeVehicle();
+      if (home) goToBuilding(home);
+    });
+    document.getElementById('vehicle-edit').addEventListener('click', () => {
+      vehicleMode('rename');
+      vehicleNewName.value = vehicleLabel(findVehicle(openVehicle));
+      vehicleNewName.select();
+    });
+    document.getElementById('vehicle-cancel').addEventListener('click', () => vehicleMode('view'));
+    vehicleSell.addEventListener('click', () => vehicleMode('sell'));
+    document.getElementById('vehicle-no').addEventListener('click', () => vehicleMode('view'));
+
+    vehicleRename.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const id = openVehicle;
+      const name = vehicleNewName.value.trim();
+      if (!name) return;
+      vehicleSave.disabled = true;
+      vehicleMessage.textContent = '';
+      const { data, error } = await db.from('vehicles').update({ name }).eq('id', id).select('name');
+      vehicleSave.disabled = false;
+      const vehicle = findVehicle(id);
+      if (!error && data.length && vehicle) showVehicle({ ...vehicle, name: data[0].name });
+      if (openVehicle !== id) return;
+      if (error || !data.length) {
+        console.error(error);
+        vehicleMessage.textContent = 'Could not rename the vehicle. Try again.';
+        return;
+      }
+      vehicleMode('view');
+    });
+
+    vehicleYes.addEventListener('click', async () => {
+      const id = openVehicle;
+      const player = playerId;
+      vehicleYes.disabled = true;
+      vehicleMessage.textContent = '';
+      const { data, error } = await db.rpc('sell_vehicle', { vehicle_id: id });
+      vehicleYes.disabled = false;
+      if (player !== playerId) return;
+      if (error) {
+        console.error(error);
+        if (openVehicle === id) vehicleMessage.textContent = 'Could not sell the vehicle. Try again.';
+        return;
+      }
+      removeVehicle(id);
+      setAccount({ money: data.money });
+    });
 
     const marketBox = document.getElementById('market');
     const marketList = document.getElementById('market-list');
@@ -609,7 +785,7 @@
       }
       purchase = null;
       if (!(vehicles.get(yard) || new Map()).has(id)) {
-        showVehicle({ id, building_id: yard, type, created_at: new Date().toISOString() });
+        showVehicle({ id, building_id: yard, type, name: null, paid: vehicleTypes.find((item) => item.type === type).price, created_at: new Date().toISOString() });
       }
       setAccount({ money: data.money });
     }
@@ -700,10 +876,7 @@
       const details = item.querySelector('.details');
       go.title = name;
       go.querySelector('span').textContent = name;
-      go.addEventListener('click', () => {
-        map.closePopup();
-        map.setView(entry.marker.getLatLng(), 17);
-      });
+      go.addEventListener('click', () => goToBuilding(entry));
       details.setAttribute('aria-label', 'Details for ' + name);
       details.addEventListener('click', () => {
         const spot = entry.marker.getLatLng();
@@ -719,8 +892,11 @@
       item.querySelector('ul').append(...parked.map((vehicle) => {
         const row = document.createElement('li');
         // Vehicles have no status yet, so this is only a placeholder.
-        row.innerHTML = '<span class="status" title="No status yet">&ndash;</span>' + truckPicture(vehicle.type);
-        row.append(vehicleName(vehicle.type));
+        row.innerHTML = `<span class="status" title="No status yet">&ndash;</span><button type="button" class="vehicle">${truckPicture(vehicle.type)}<span></span></button>`;
+        const button = row.querySelector('button');
+        button.title = vehicleName(vehicle.type);
+        button.querySelector('span').textContent = vehicleLabel(vehicle);
+        button.addEventListener('click', () => showVehicleDetails(vehicle.id));
         return row;
       }));
       if (!parked.length) {
@@ -820,8 +996,12 @@
           const slot = document.createElement('li');
           if (parked[i]) {
             slot.className = 'filled';
-            slot.innerHTML = truckPicture(parked[i].type);
-            slot.append(vehicleName(parked[i].type));
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.innerHTML = truckPicture(parked[i].type);
+            button.append(vehicleLabel(parked[i]));
+            button.addEventListener('click', () => showVehicleDetails(parked[i].id));
+            slot.append(button);
           } else {
             slot.textContent = 'Empty';
           }
@@ -983,7 +1163,7 @@
         }
         map.closePopup(popup);
         showBuilding({ id, type, name, lat: spot.lat, lng: spot.lng, slots: type === 'yard' ? 1 : 0 });
-        if (truck) showVehicle({ id: truckId, building_id: id, type: truck, created_at: new Date().toISOString() });
+        if (truck) showVehicle({ id: truckId, building_id: id, type: truck, name: null, paid: 0, created_at: new Date().toISOString() });
         setAccount({ money: data.money });
       });
 
@@ -999,6 +1179,7 @@
       if (event.key !== 'Escape') return;
       setPlacing(false);
       closeMarket();
+      closeVehicle();
     });
     map.on('click', (event) => {
       if (!placing) return;
@@ -1006,27 +1187,39 @@
       askForName(event.latlng.wrap());
     });
 
+    // Returns the ids it loaded, or null if it could not finish.
     async function loadAll(table, columns, show) {
       const player = playerId;
       const pageSize = 1000;
+      const ids = new Set();
       for (let from = 0; ; from += pageSize) {
         const { data, error } = await db.from(table).select(columns).order('id').range(from, from + pageSize - 1);
-        if (player !== playerId) return;
+        if (player !== playerId) return null;
         if (error) {
           console.error(error);
           showMessage('Could not load your ' + table + '. Refresh the page to try again.');
-          return;
+          return null;
         }
-        data.forEach(show);
-        if (data.length < pageSize) return;
+        data.forEach((item) => {
+          ids.add(item.id);
+          show(item);
+        });
+        if (data.length < pageSize) return ids;
       }
+    }
+
+    async function loadVehicles() {
+      const before = [...vehicles.values()].flatMap((parked) => [...parked.keys()]);
+      const ids = await loadAll('vehicles', 'id, building_id, type, name, paid, created_at', showVehicle);
+      // Clears out anything that was sold on another device while this one was disconnected.
+      if (ids) before.filter((id) => !ids.has(id)).forEach(removeVehicle);
     }
 
     function loadGame() {
       loadAccount();
       loadVehicleTypes();
       loadAll('buildings', 'id, type, name, lat, lng, slots', showBuilding);
-      loadAll('vehicles', 'id, building_id, type, created_at', showVehicle);
+      loadVehicles();
     }
 
     // ---- Settings ----
@@ -1096,6 +1289,7 @@
       buildings.forEach((entry) => entry.marker.remove());
       buildings.clear();
       vehicles.clear();
+      closeVehicle();
       buildingSearch.value = '';
       shownType = null;
       closeMarket();
@@ -1116,6 +1310,13 @@
         })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'vehicles', filter: 'owner_id=eq.' + id }, (change) => {
           if (playerId === id) showVehicle(change.new);
+        })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'vehicles', filter: 'owner_id=eq.' + id }, (change) => {
+          if (playerId === id) showVehicle(change.new);
+        })
+        // Removals only carry an id and cannot be filtered by player. Ids we don't have are ignored.
+        .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'vehicles' }, (change) => {
+          if (playerId === id) removeVehicle(change.old.id);
         })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'players', filter: 'id=eq.' + id }, (change) => {
           const { money, currency } = change.new;
