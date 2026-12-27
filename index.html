@@ -1343,7 +1343,14 @@
       return crew - [...employees.values()].filter((person) => person.vehicle_id === vehicle.id && person.seat <= crew).length;
     }
 
+    // A Cart Delivery Truck only needs its driver. The helper just makes it faster.
+    function canGo(vehicle) {
+      if ((vehicleType(vehicle.type) || {}).category !== 'cart_delivery') return !emptySeats(vehicle);
+      return [...employees.values()].some((person) => person.vehicle_id === vehicle.id && person.seat === 1);
+    }
+
     function crewNote(vehicle) {
+      if (emptySeats(vehicle) && canGo(vehicle)) return 'Ready to use, but it has no helper yet';
       const empty = emptySeats(vehicle);
       return empty ? `Can't be used yet. Needs ${empty} more ${empty === 1 ? 'employee' : 'employees'}.` : 'Ready to use';
     }
@@ -1510,7 +1517,7 @@
       const ready = document.getElementById('vehicle-ready');
       const job = truckNote(vehicle.id);
       ready.textContent = job || crewNote(vehicle);
-      ready.classList.toggle('not', emptySeats(vehicle) > 0);
+      ready.classList.toggle('not', !canGo(vehicle));
       const load = document.getElementById('vehicle-load');
       load.hidden = !kind || !kind.tons;
       if (!load.hidden) {
@@ -1536,6 +1543,8 @@
       // A truck with trips keeps its driver and can't be sold.
       vehicleSell.disabled = vehicleYes.disabled = Boolean(job);
       if (job) document.querySelectorAll('#vehicle-seats select').forEach((menu) => { menu.disabled = true; });
+      vehicleCrew.title = job ? 'You can change the crew when the truck is back' : '';
+      vehicleCrew.querySelectorAll('option').forEach((option) => { option.disabled = Boolean(job) && option.value !== vehicleCrew.value; });
       vehicleSell.textContent = 'Sell for ' + formatMoney(price);
       document.getElementById('vehicle-question').textContent = price
         ? `Sell ${vehicleLabel(vehicle)} for ${formatMoney(price)}? You can't undo this.`
@@ -2307,7 +2316,7 @@
         // How many of its seats are filled.
         const crew = vehicle.crew || 1;
         const empty = emptySeats(vehicle);
-        row.innerHTML = `<span class="status${empty ? '' : ' ready'}" title="${crewNote(vehicle)}">${crew - empty}/${crew}</span><button type="button" class="vehicle">${vehiclePicture(vehicle)}<span></span></button>`;
+        row.innerHTML = `<span class="status${canGo(vehicle) ? ' ready' : ''}" title="${crewNote(vehicle)}">${crew - empty}/${crew}</span><button type="button" class="vehicle">${vehiclePicture(vehicle)}<span></span></button>`;
         const button = row.querySelector('button');
         button.title = vehicleName(vehicle.type);
         const out = [...runsOf(vehicle.id), ...cartsOf(vehicle.id)].some((one) => one.leg) || truckTrips(vehicle.id).some((trip) => Date.parse(trip.starts_at) <= serverNow());
@@ -2420,7 +2429,7 @@
         find('.slots').replaceChildren(...Array.from({ length: slots }, (_, i) => {
           const slot = document.createElement('li');
           if (parked[i]) {
-            slot.className = emptySeats(parked[i]) ? 'filled not-ready' : 'filled';
+            slot.className = !canGo(parked[i]) ? 'filled not-ready' : 'filled';
             slot.title = crewNote(parked[i]);
             const button = document.createElement('button');
             button.type = 'button';
@@ -5036,6 +5045,15 @@
       return cartTrips.filter((trip) => trip.vehicle_id === vehicleId);
     }
 
+    // When a truck is done with all its can trips, or 0 when it has none.
+    function cartsFree(vehicleId) {
+      const [trip, ...rest] = cartsOf(vehicleId);
+      if (!trip) return 0;
+      const pace = crewSize(findVehicle(vehicleId)) < 2 ? STOP_TIMES.canAlone : 0;
+      const whole = (one) => (one.seconds.reduce((sum, leg) => sum + leg, 0) + one.cans.length * pace) * 1000;
+      return (trip.leg ? cartTime(trip, trip.cans.length + 1) : serverNow() + whole(trip)) + rest.reduce((sum, one) => sum + whole(one), 0);
+    }
+
     function cartNote(vehicleId) {
       const [trip, ...rest] = cartsOf(vehicleId);
       if (!trip) return '';
@@ -5282,7 +5300,7 @@
       document.getElementById('cart-last').hidden = cart.kind === 'deliver';
       cartMessage.textContent = '';
       const trucks = [...vehicles.values()].flatMap((parked) => [...parked.values()])
-        .filter((one) => (vehicleType(one.type) || {}).category === 'cart_delivery' && !emptySeats(one) && buildings.has(one.building_id) && (!cart.yard || one.building_id === cart.yard))
+        .filter((one) => (vehicleType(one.type) || {}).category === 'cart_delivery' && canGo(one) && buildings.has(one.building_id) && (!cart.yard || one.building_id === cart.yard))
         .sort((a, b) => cartsOf(a.id).length - cartsOf(b.id).length);
       cartTruck.replaceChildren(...trucks.map((one) => new Option(`${vehicleLabel(one)}, ${buildings.get(one.building_id).building.name} (${cartsOf(one.id).length ? 'out, goes after' : 'ready'})`, one.id)));
       cartBox.hidden = false;
@@ -5321,7 +5339,9 @@
           mine.trip = { order, seconds: legs.map((leg) => leg.seconds), roads: legs.map((leg) => leg.road) };
           const alone = crewSize(vehicle) < 2;
           const total = mine.trip.seconds.reduce((sum, one) => sum + one, 0) + (alone ? order.length * STOP_TIMES.canAlone : 0);
-          mine.info = `${howLong(total)} for the whole trip` + (cartsOf(vehicle.id).length ? ', after the trips it already has.' : `. Back around ${clock(serverNow() + total * 1000)}.`);
+          const free = cartsFree(vehicle.id);
+          mine.info = (free ? `This truck is out. Around ${clock(free)} it's back at the Yard, ${mine.kind === 'deliver' ? 'loads these cans' : 'leaves again'} and goes. ` : '')
+            + `${howLong(total)} for the whole trip. Back around ${clock((free || serverNow()) + total * 1000)}.`;
           if (alone) mine.info += ` The driver is alone, so each can takes ${minutes(STOP_TIMES.canAlone)}. With a second person it's done on the go.`;
           if (mine.kind === 'retrieve') mine.info += ` If ${yard.name} has no room when it gets back, the can is sold for ${formatMoney(Math.floor(dumpstersAt(mine.homes[0].id)[0].paid / 2))}.`;
         } catch (error) {
