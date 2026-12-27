@@ -81,6 +81,7 @@
     #owned .vehicle:hover { background: var(--soft); color: var(--accent-strong); }
     #owned .vehicle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #owned .status { flex: none; min-width: 26px; padding: 1px 6px; border-radius: 6px; background: var(--chip); color: var(--chip-text); font-size: 12px; font-weight: 700; text-align: center; }
+    #owned .status.ready { background: var(--green); color: #fff; }
     #owned .none { color: var(--muted); font-size: 14px; }
     /* Small screens have no room for the panel next to a popup, or while picking a spot. */
     @media (max-width: 760px) {
@@ -119,8 +120,27 @@
     #vehicle-confirm { display: flex; flex-direction: column; gap: 10px; }
     #vehicle .crew { flex-direction: row; align-items: center; gap: 8px; }
     #vehicle .crew select { flex: 1; padding: 8px 10px; }
+    #vehicle-seats { display: flex; flex-direction: column; gap: 8px; }
+    #vehicle-seats label > span { flex: 0 0 60px; }
+    #vehicle-seats select { min-width: 0; }
+    #vehicle-ready { font-weight: 600; color: var(--accent); }
+    #vehicle-ready.not { color: var(--danger); }
+    #staff p { margin: 0; font-size: 14px; }
+    #staff ul { max-height: 45vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+    #staff li { padding: 8px 2px; border-top: 1px solid var(--line); font-weight: 600; overflow-wrap: anywhere; }
+    #staff li:first-child { border-top: 0; }
+    #staff li span { display: block; color: var(--muted); font-size: 14px; font-weight: 400; }
     #vehicle .choice { display: flex; gap: 8px; }
     #vehicle .choice button { flex: 1; }
+    #upload { z-index: 2100; }
+    #upload p { margin: 0; font-size: 14px; }
+    #drop-area { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 16px; border: 2px dashed var(--dash); border-radius: 12px; background: none; color: var(--text); font-weight: 400; }
+    #drop-area:hover, #drop-area.over { border-color: var(--edge); background: var(--soft); color: var(--text); }
+    #drop-area.over { border-style: solid; }
+    #drop-area > * { pointer-events: none; }
+    #drop-area svg { width: 44px; color: var(--accent); }
+    #drop-area strong { font-weight: 600; }
+    #drop-area u { color: var(--accent); font-weight: 600; }
     #icons .card { max-width: 460px; }
     #icons .tabs { display: flex; gap: 8px; }
     #icons .tabs button { flex: 1; padding: 8px; font-size: 15px; }
@@ -202,6 +222,7 @@
     .building-panel .slots button { width: 100%; height: 100%; padding: 6px 2px; border: 0; background: none; color: inherit; font-size: 12px; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; }
     .building-panel .slots button:hover { background: var(--soft-hover); }
     .building-panel .slots li.filled { padding: 0; border-style: solid; border-color: var(--edge); background: var(--soft); color: var(--accent-strong); font-weight: 600; line-height: 1.15; }
+    .building-panel .slots li.not-ready { border-style: dashed; }
     .building-panel .slots .truck-image { width: 44px; height: 26px; margin: 0 auto 3px; }
     .building-panel .slots svg { display: block; width: 44px; margin: 0 auto 3px; }
     .fill-bar { height: 16px; margin-top: 6px; overflow: hidden; border: 2px solid var(--edge); border-radius: 999px; background: var(--surface); }
@@ -271,6 +292,17 @@
     </div>
   </div>
 
+  <div id="staff" class="overlay" role="dialog" aria-modal="true" aria-labelledby="staff-title" hidden>
+    <div class="card">
+      <h1 id="staff-title">Employees</h1>
+      <p id="staff-count"></p>
+      <ul id="staff-list"></ul>
+      <p id="staff-message" class="form-message" role="alert"></p>
+      <button id="staff-hire" type="button">Hire an employee</button>
+      <button id="staff-close" type="button" class="plain">Close</button>
+    </div>
+  </div>
+
   <div id="references" class="overlay" role="dialog" aria-modal="true" aria-labelledby="references-title" hidden>
     <div class="card">
       <h1 id="references-title">References</h1>
@@ -287,6 +319,19 @@
   <div id="truck-popup" role="tooltip" hidden></div>
 
   <input id="png-picker" type="file" accept="image/png,.png" hidden>
+  <div id="upload" class="overlay" role="dialog" aria-modal="true" aria-labelledby="upload-title" hidden>
+    <div class="card">
+      <h1 id="upload-title">Add a PNG</h1>
+      <p id="upload-for"></p>
+      <button id="drop-area" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.500 8.500L12 4l4.500 4.500M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+        <strong>Drag and drop a PNG here</strong>
+        <span>or <u>choose a file</u></span>
+      </button>
+      <p id="upload-message" class="form-message" role="alert"></p>
+      <button id="upload-cancel" type="button" class="plain">Cancel</button>
+    </div>
+  </div>
   <div id="icons" class="overlay" role="dialog" aria-modal="true" aria-labelledby="icons-title" hidden>
     <div class="card">
       <h1 id="icons-title">Icon packages</h1>
@@ -338,8 +383,10 @@
         <button id="vehicle-image-reset" type="button" class="small plain">Remove image</button>
       </div>
       <p id="vehicle-about"></p>
-      <label id="vehicle-crew-pick" class="crew">Crew <select id="vehicle-crew"></select></label>
-      <p id="vehicle-driver">Crew: 1 driver</p>
+      <label id="vehicle-crew-pick" class="crew">Crew size <select id="vehicle-crew"></select></label>
+      <div id="vehicle-seats"></div>
+      <p id="vehicle-ready"></p>
+      <button id="vehicle-hire" type="button" class="small plain">Hire employees</button>
       <form id="vehicle-rename" hidden>
         <input id="vehicle-new-name" type="text" maxlength="60" aria-label="New vehicle name" required>
         <button id="vehicle-save" type="submit" class="small">Save</button>
@@ -851,6 +898,8 @@
       const vehicle = findVehicle(id);
       if (!vehicle) return;
       vehicles.get(vehicle.building_id).delete(id);
+      // Its crew goes back to the yard.
+      employees.forEach((person) => { if (person.vehicle_id === id) Object.assign(person, { vehicle_id: null, seat: null }); });
       if (openVehicle === id) closeVehicle();
       const entry = buildings.get(vehicle.building_id);
       if (entry) entry.refresh();
@@ -867,6 +916,137 @@
       const entry = buildings.get(vehicle.building_id);
       if (entry) entry.refresh();
       refreshVehicle();
+    }
+
+    // ---- Employees ----
+
+    // Each employee works at one yard. While on a truck they have its id and a seat: 1 is the driver.
+    const MAX_EMPLOYEES = 60; // The database checks this too, in hire_employee.
+    const employees = new Map(); // employee id -> employee
+    const staffBox = document.getElementById('staff');
+    const staffMessage = document.getElementById('staff-message');
+    const staffHire = document.getElementById('staff-hire');
+    let staffEntry = null; // The yard whose employees are being shown.
+    let hiring = null; // Kept after a failed try, so trying again cannot hire twice.
+
+    function employeesIn(yardId) {
+      return [...employees.values()].filter((person) => person.building_id === yardId)
+        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    }
+
+    // How many of a truck's seats still need someone. A truck can only be used when this is 0.
+    function emptySeats(vehicle) {
+      const crew = vehicle.crew || 1;
+      return crew - [...employees.values()].filter((person) => person.vehicle_id === vehicle.id && person.seat <= crew).length;
+    }
+
+    function crewNote(vehicle) {
+      const empty = emptySeats(vehicle);
+      return empty ? `Can't be used yet. Needs ${empty} more ${empty === 1 ? 'employee' : 'employees'}.` : 'Ready to use';
+    }
+
+    function refreshStaff(yardId) {
+      const entry = buildings.get(yardId);
+      if (entry) entry.refresh();
+      refreshVehicle();
+      if (!staffEntry) return;
+      const { id, name } = staffEntry.building;
+      const people = employeesIn(id);
+      const waiting = people.filter((person) => !person.vehicle_id).length;
+      document.getElementById('staff-count').textContent =
+        `${name} has ${people.length} ${people.length === 1 ? 'employee' : 'employees'}. ${waiting} not on a truck.`;
+      document.getElementById('staff-list').replaceChildren(...people.map((person) => {
+        const row = document.createElement('li');
+        const job = document.createElement('span');
+        const truck = person.vehicle_id && findVehicle(person.vehicle_id);
+        job.textContent = truck ? `${person.seat === 1 ? 'Driver' : 'Helper'} on ${vehicleLabel(truck)}` : 'Not on a truck';
+        row.append(person.name, job);
+        return row;
+      }));
+      staffHire.hidden = people.length >= MAX_EMPLOYEES;
+    }
+
+    function showEmployee(person) {
+      employees.set(person.id, person);
+      refreshStaff(person.building_id);
+    }
+
+    function openStaff(entry) {
+      staffEntry = entry;
+      staffMessage.textContent = '';
+      staffBox.hidden = false;
+      refreshStaff(entry.building.id);
+      document.getElementById('staff-close').focus();
+    }
+
+    function closeStaff() {
+      staffBox.hidden = true;
+      staffEntry = null;
+      hiring = null;
+    }
+    document.getElementById('staff-close').addEventListener('click', closeStaff);
+
+    staffHire.addEventListener('click', async () => {
+      const player = playerId;
+      const yard = staffEntry.building.id;
+      if (!hiring) hiring = crypto.randomUUID();
+      const id = hiring;
+      staffHire.disabled = true;
+      staffMessage.textContent = '';
+      const { data, error } = await db.rpc('hire_employee', { employee_id: id, yard_id: yard });
+      staffHire.disabled = false;
+      if (player !== playerId) return;
+      if (error) {
+        console.error(error);
+        staffMessage.textContent = 'Could not hire an employee. Try again.';
+        return;
+      }
+      if (hiring === id) hiring = null;
+      showEmployee(data);
+    });
+
+    async function fillSeat(truckId, seat, personId) {
+      const player = playerId;
+      const menus = [...document.querySelectorAll('#vehicle-seats select')];
+      menus.forEach((menu) => { menu.disabled = true; });
+      vehicleMessage.textContent = '';
+      const { error } = await db.rpc('assign_employee', { truck_id: truckId, truck_seat: seat, employee_id: personId });
+      if (player !== playerId) return;
+      const truck = findVehicle(truckId);
+      if (!error && truck) {
+        employees.forEach((person) => {
+          if (person.id === personId) Object.assign(person, { vehicle_id: truckId, seat });
+          else if (person.vehicle_id === truckId && person.seat === seat) Object.assign(person, { vehicle_id: null, seat: null });
+        });
+      }
+      if (truck) refreshStaff(truck.building_id); // Also puts the menus back if it could not save.
+      if (error) {
+        console.error(error);
+        if (openVehicle === truckId) vehicleMessage.textContent = 'Could not change the crew. Try again.';
+      }
+    }
+
+    // One menu for each seat. Picking someone from another truck moves them here.
+    function seatMenus(vehicle, maxCrew) {
+      const people = employeesIn(vehicle.building_id);
+      return Array.from({ length: vehicle.crew || 1 }, (_, i) => {
+        const seat = i + 1;
+        const label = document.createElement('label');
+        const title = document.createElement('span');
+        const menu = document.createElement('select');
+        const holder = people.find((person) => person.vehicle_id === vehicle.id && person.seat === seat);
+        label.className = 'crew';
+        title.textContent = seat === 1 ? 'Driver' : maxCrew > 2 ? `Helper ${i}` : 'Helper';
+        menu.append(new Option('Empty', ''), ...people.map((person) => {
+          const truck = person.vehicle_id && findVehicle(person.vehicle_id);
+          const where = !truck || person === holder ? '' : truck.id === vehicle.id ? ' (on this truck)' : ` (on ${vehicleLabel(truck)})`;
+          return new Option(person.name + where, person.id);
+        }));
+        menu.value = holder ? holder.id : '';
+        menu.addEventListener('change', () => fillSeat(vehicle.id, seat, menu.value || null));
+        label.append(title, menu);
+        return label;
+      });
     }
 
     // ---- Vehicle details ----
@@ -920,10 +1100,14 @@
       document.getElementById('vehicle-type').textContent = vehicleName(vehicle.type);
       const kind = vehicleType(vehicle.type);
       document.getElementById('vehicle-about').textContent = kind ? `${truckSpecs(kind)}. ${kind.description}` : '';
-      // Trucks that only ever have a driver show it as text instead of a menu.
+      // Trucks that only ever have a driver don't need a crew size.
       const maxCrew = kind ? kind.max_crew : 1;
       document.getElementById('vehicle-crew-pick').hidden = maxCrew < 2;
-      document.getElementById('vehicle-driver').hidden = maxCrew > 1;
+      document.getElementById('vehicle-seats').replaceChildren(...seatMenus(vehicle, maxCrew));
+      const ready = document.getElementById('vehicle-ready');
+      ready.textContent = crewNote(vehicle);
+      ready.classList.toggle('not', emptySeats(vehicle) > 0);
+      document.getElementById('vehicle-hire').hidden = !home || !emptySeats(vehicle) || employeesIn(vehicle.building_id).some((person) => !person.vehicle_id);
       if (!vehicleCrew.disabled) {
         vehicleCrew.replaceChildren(...Array.from({ length: maxCrew }, (_, i) => new Option(i ? `${i + 1} people` : '1 person (driver only)', i + 1)));
         vehicleCrew.value = vehicle.crew || 1;
@@ -942,6 +1126,12 @@
       const home = vehicle && buildings.get(vehicle.building_id);
       closeVehicle();
       if (home) goToBuilding(home);
+    });
+    document.getElementById('vehicle-hire').addEventListener('click', () => {
+      const vehicle = findVehicle(openVehicle);
+      const home = vehicle && buildings.get(vehicle.building_id);
+      closeVehicle();
+      if (home) openStaff(home);
     });
     document.getElementById('vehicle-edit').addEventListener('click', () => {
       vehicleMode('rename');
@@ -964,7 +1154,7 @@
     document.getElementById('vehicle-image').addEventListener('click', () => {
       const id = openVehicle;
       vehicleMessage.textContent = '';
-      pickImage(vehicleMessage, (path) => setVehicleImage(id, path));
+      pickImage('Picture for ' + vehicleLabel(findVehicle(id)), (path) => setVehicleImage(id, path));
     });
     vehicleImageReset.addEventListener('click', async () => {
       vehicleMessage.textContent = '';
@@ -985,7 +1175,13 @@
       vehicleCrew.disabled = false;
       const vehicle = findVehicle(id);
       const saved = !error && data.length > 0;
-      if (saved && vehicle) showVehicle({ ...vehicle, crew: data[0].crew });
+      if (saved && vehicle) {
+        // People in seats that are gone go back to the yard. The database does the same.
+        employees.forEach((person) => {
+          if (person.vehicle_id === id && person.seat > data[0].crew) Object.assign(person, { vehicle_id: null, seat: null });
+        });
+        showVehicle({ ...vehicle, crew: data[0].crew });
+      }
       refreshVehicle(); // Puts the menu back if it could not save.
       if (!saved) {
         console.error(error);
@@ -1035,29 +1231,68 @@
     // ---- Pictures ----
 
     const pngPicker = document.getElementById('png-picker');
-    let picked = null; // What to do with the next chosen file.
+    const uploadBox = document.getElementById('upload');
+    const uploadMessage = document.getElementById('upload-message');
+    const dropArea = document.getElementById('drop-area');
+    let picked = null; // What to do with the next picture. Empty while the box is closed.
 
-    // Lets the player choose a PNG, shrinks and uploads it, then calls use(path).
+    // Opens a box where the player drops or chooses a PNG. It is shrunk and uploaded, then use(path) runs.
     // If use fails, the upload is removed again.
-    function pickImage(messageBox, use) {
-      picked = { messageBox, use };
-      pngPicker.value = '';
-      pngPicker.click();
+    function pickImage(title, use) {
+      picked = { use };
+      document.getElementById('upload-for').textContent = title;
+      uploadMessage.textContent = '';
+      dropArea.disabled = false;
+      uploadBox.hidden = false;
+      dropArea.focus();
     }
 
-    pngPicker.addEventListener('change', async () => {
-      const file = pngPicker.files[0];
-      if (!file || !picked) return;
-      const { messageBox, use } = picked;
-      const player = playerId;
+    function closeUpload() {
+      uploadBox.hidden = true;
+      dropArea.classList.remove('over');
       picked = null;
-      messageBox.textContent = 'Uploading...';
+      uploadMessage.textContent = '';
+    }
+
+    document.getElementById('upload-cancel').addEventListener('click', closeUpload);
+    window.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || uploadBox.hidden) return;
+      event.stopPropagation(); // Closes only this box, not the one behind it.
+      closeUpload();
+    }, true);
+    dropArea.addEventListener('click', () => {
+      pngPicker.value = '';
+      pngPicker.click();
+    });
+    pngPicker.addEventListener('change', () => uploadImage(pngPicker.files[0]));
+
+    // A file dropped beside the box would make the browser leave the game, so the whole page catches it.
+    for (const name of ['dragenter', 'dragover', 'dragleave', 'drop']) {
+      document.addEventListener(name, (event) => {
+        if (!event.dataTransfer || ![...event.dataTransfer.types].includes('Files')) return;
+        event.preventDefault();
+        const over = !uploadBox.hidden && !dropArea.disabled && dropArea.contains(event.target) && name !== 'dragleave';
+        event.dataTransfer.dropEffect = over ? 'copy' : 'none';
+        dropArea.classList.toggle('over', over && name !== 'drop');
+        if (over && name === 'drop') uploadImage(event.dataTransfer.files[0]);
+      });
+    }
+
+    async function uploadImage(file) {
+      if (!file || !picked || dropArea.disabled) return;
+      const job = picked;
+      const player = playerId;
+      // The box may be closed, or opened for another truck, before this finishes.
+      const say = (text) => { if (picked === job) uploadMessage.textContent = text; };
+      dropArea.disabled = true;
+      say('Uploading...');
       let image;
       try {
         image = await preparePng(file);
       } catch (error) {
         console.error(error);
-        messageBox.textContent = 'Pick a PNG image.';
+        say('That isn\'t a PNG image. Try another file.');
+        if (picked === job) dropArea.disabled = false;
         return;
       }
       const path = `${player}/${crypto.randomUUID()}.png`;
@@ -1065,17 +1300,18 @@
         const { error } = await db.storage.from('icons').upload(path, image, { contentType: 'image/png', cacheControl: '31536000' });
         if (error) throw error;
         try {
-          await use(path);
+          await job.use(path);
         } catch (error) {
           removeImages([path]);
           throw error;
         }
-        messageBox.textContent = '';
+        if (picked === job) closeUpload();
       } catch (error) {
         console.error(error);
-        messageBox.textContent = 'Could not save the image. Try again.';
+        say('Could not save the image. Try again.');
+        if (picked === job) dropArea.disabled = false;
       }
-    });
+    }
 
     // Trucks are drawn small, so big pictures are shrunk to fit in 256 by 256.
     async function preparePng(file) {
@@ -1268,7 +1504,7 @@
         name.textContent = item.name;
         row.append(name, pictureButton(item, 'tip', '?'), smallButton(path ? 'Change' : 'Add PNG', Boolean(path), () => {
           iconsMessage.textContent = '';
-          pickImage(iconsMessage, (newPath) => setPackImage(pack, item.type, newPath));
+          pickImage('Picture for ' + item.name, (newPath) => setPackImage(pack, item.type, newPath));
         }));
         if (path) row.append(smallButton('Remove', true, () => tryPacks(() => setPackImage(pack, item.type, null))));
         return row;
@@ -1627,8 +1863,10 @@
       const parked = vehiclesIn(id);
       item.querySelector('ul').append(...parked.map((vehicle) => {
         const row = document.createElement('li');
-        // Vehicles have no status yet, so this is only a placeholder.
-        row.innerHTML = `<span class="status" title="No status yet">&ndash;</span><button type="button" class="vehicle">${vehiclePicture(vehicle)}<span></span></button>`;
+        // How many of its seats are filled.
+        const crew = vehicle.crew || 1;
+        const empty = emptySeats(vehicle);
+        row.innerHTML = `<span class="status${empty ? '' : ' ready'}" title="${crewNote(vehicle)}">${crew - empty}/${crew}</span><button type="button" class="vehicle">${vehiclePicture(vehicle)}<span></span></button>`;
         const button = row.querySelector('button');
         button.title = vehicleName(vehicle.type);
         button.querySelector('span').textContent = vehicleLabel(vehicle);
@@ -1691,6 +1929,7 @@
         <div class="slot-area"><p class="count"></p><ul class="slots"></ul></div>
         <div class="garbage"><p class="amount"></p><div class="bar"></div></div>
         <p class="error" role="alert"></p>
+        <button type="button" class="staff plain"></button>
         <button type="button" class="market">Vehicle market</button>
         <button type="button" class="upgrade plain"></button>
         <p class="short" hidden>You don't have enough money for this yet.</p>`;
@@ -1723,7 +1962,7 @@
         refreshPrice();
         // Yards hold vehicles and landfills hold garbage.
         const isYard = entry.building.type === 'yard';
-        for (const part of ['.slot-area', '.market']) find(part).hidden = !isYard;
+        for (const part of ['.slot-area', '.staff', '.market']) find(part).hidden = !isYard;
         find('.garbage').hidden = isYard;
         if (!isYard) {
           const { filled, capacity } = entry.building;
@@ -1733,11 +1972,13 @@
           return;
         }
         find('.count').textContent = `Vehicle slots: ${slots} of ${MAX_SLOTS}`;
+        find('.staff').textContent = `Employees: ${employeesIn(entry.building.id).length}`;
         const parked = vehiclesIn(entry.building.id);
         find('.slots').replaceChildren(...Array.from({ length: slots }, (_, i) => {
           const slot = document.createElement('li');
           if (parked[i]) {
-            slot.className = 'filled';
+            slot.className = emptySeats(parked[i]) ? 'filled not-ready' : 'filled';
+            slot.title = crewNote(parked[i]);
             const button = document.createElement('button');
             button.type = 'button';
             button.innerHTML = vehiclePicture(parked[i]);
@@ -1761,6 +2002,7 @@
         find('.short').hidden = !account || full || !short;
       }
 
+      find('.staff').addEventListener('click', () => openStaff(entry));
       find('.market').addEventListener('click', () => openMarket(entry));
       find('.edit').addEventListener('click', () => {
         setError('');
@@ -1906,6 +2148,7 @@
         map.closePopup(popup);
         showBuilding({ id, type, name, lat: spot.lat, lng: spot.lng, slots: type === 'yard' ? 1 : 0, capacity: type === 'landfill' ? TONS_PER_UPGRADE : 0, filled: 0 });
         if (truck) showVehicle({ id: truckId, building_id: id, type: truck, name: null, crew: 1, paid: 0, created_at: new Date().toISOString() });
+        data.employees.forEach(showEmployee);
         setAccount({ money: data.money });
       });
 
@@ -1923,6 +2166,7 @@
       closeMarket();
       closeIcons();
       closeVehicle();
+      closeStaff();
       referencesBox.hidden = true;
     });
     map.on('click', (event) => {
@@ -1964,6 +2208,7 @@
       loadVehicleTypes();
       loadAll('buildings', 'id, type, name, lat, lng, slots, capacity, filled', showBuilding);
       loadVehicles();
+      loadAll('employees', 'id, building_id, name, vehicle_id, seat, created_at', showEmployee);
       loadPacks();
     }
 
@@ -2147,11 +2392,14 @@
       buildings.forEach((entry) => entry.marker.remove());
       buildings.clear();
       vehicles.clear();
+      employees.clear();
+      closeStaff();
       packs.clear();
       sharedPack = null;
       browsed = [];
       closeVehicle();
       closeIcons();
+      closeUpload();
       buildingSearch.value = '';
       shownType = null;
       closeMarket();
@@ -2176,6 +2424,12 @@
         })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'vehicles', filter: 'owner_id=eq.' + id }, (change) => {
           if (playerId === id) showVehicle(change.new);
+        })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'employees', filter: 'owner_id=eq.' + id }, (change) => {
+          if (playerId === id) showEmployee(change.new);
+        })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'employees', filter: 'owner_id=eq.' + id }, (change) => {
+          if (playerId === id) showEmployee(change.new);
         })
         // Removals only carry an id and cannot be filtered by player. Ids we don't have are ignored.
         .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'vehicles' }, (change) => {
