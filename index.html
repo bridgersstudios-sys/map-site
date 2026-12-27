@@ -136,7 +136,17 @@
     #references h2 { position: sticky; top: 0; margin: 0; padding: 6px 0; background: #fff; color: var(--green-dark); font-size: 16px; }
     #references-list > div { padding: 8px 0; border-top: 1px solid #cfe3d7; }
     #references strong { display: block; font-weight: 600; }
-    #references a { flex: none; color: var(--green); font-weight: 600; }
+    #references .see { flex: none; padding: 0; border: 0; background: none; color: var(--green); font-size: 14px; font-weight: 600; text-decoration: underline; cursor: help; }
+    #icons .tip { flex: none; width: 26px; height: 26px; padding: 0; border: 2px solid var(--green); border-radius: 50%; background: #fff; color: var(--green); font-size: 14px; font-weight: 700; line-height: 1; cursor: help; }
+    #icons .tip:hover, #icons .tip:focus-visible { background: var(--green); color: #fff; }
+    #truck-popup { position: fixed; z-index: 5000; width: min(380px, calc(100vw - 16px)); padding: 10px; border: 2px solid var(--green); border-radius: 10px; background: #fff; color: #1d2b23; font-size: 14px; text-align: center; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); pointer-events: none; }
+    #truck-popup img { display: block; width: 100%; aspect-ratio: 3 / 2; margin-bottom: 6px; object-fit: contain; background: #eef2f0; }
+    #truck-popup strong, #truck-popup span, #truck-popup small { display: block; }
+    #truck-popup small { color: #4d6b5a; }
+    #references details { font-size: 13px; }
+    #references summary { cursor: pointer; color: #4d6b5a; }
+    #references ul { max-height: 25vh; margin: 6px 0 0; padding-left: 18px; overflow-y: auto; }
+    #references a { color: var(--green); }
     #references span { display: flex; justify-content: space-between; gap: 12px; margin: 4px 8px 0 0; color: #4d6b5a; font-size: 14px; }
     #market .card { max-width: 480px; }
     #market ul { max-height: 50vh; overflow-y: auto; }
@@ -236,11 +246,17 @@
   <div id="references" class="overlay" role="dialog" aria-modal="true" aria-labelledby="references-title" hidden>
     <div class="card">
       <h1 id="references-title">References</h1>
-      <p>The real trucks each type is modeled on. Photo links open a Google image search in a new tab. This game isn't connected to these companies.</p>
+      <p>The real trucks each type is modeled on. Point at "See photo" to see one. This game isn't connected to these companies.</p>
       <div id="references-list"></div>
+      <details>
+        <summary>Photo credits</summary>
+        <ul id="photo-credits"></ul>
+      </details>
       <button id="references-close" type="button" class="plain">Back to settings</button>
     </div>
   </div>
+
+  <div id="truck-popup" role="tooltip" hidden></div>
 
   <input id="png-picker" type="file" accept="image/png,.png" hidden>
   <div id="icons" class="overlay" role="dialog" aria-modal="true" aria-labelledby="icons-title" hidden>
@@ -1193,7 +1209,7 @@
         const path = pack.images[item.type];
         row.innerHTML = imagePicture(packImage(pack.images, item.type)) || truckPicture(item.type);
         name.textContent = item.name;
-        row.append(name, smallButton(path ? 'Change' : 'Add PNG', Boolean(path), () => {
+        row.append(name, pictureButton(item, 'tip', '?'), smallButton(path ? 'Change' : 'Add PNG', Boolean(path), () => {
           iconsMessage.textContent = '';
           pickImage(iconsMessage, (newPath) => setPackImage(pack, item.type, newPath));
         }));
@@ -1941,6 +1957,65 @@
 
     refreshOwned();
 
+    // ---- Truck pictures ----
+
+    // Pointing at, tabbing to or tapping one of these buttons shows the truck. Moving away hides it.
+    // Real photos from Wikimedia Commons. Their licenses require these credits, so keep them with the photos.
+    const TRUCK_PHOTOS = {
+      rl_type_1: { by: 'Famartin', license: 'CC BY-SA 4.0', file: '2023-07-20_13_50_10_Garbage_truck_along_Mountain_View_Road_in_the_Mountainview_section_of_Ewing_Township,_Mercer_County,_New_Jersey.jpg' },
+      rl_type_2: { by: 'Jason Lawrence', license: 'CC BY 2.0', file: 'Mack_TerraPro.jpg' },
+      rl_type_3: { by: 'Greg Goebel', license: 'CC BY-SA 2.0', file: 'Mack_MidLiner_trash_truck_of_Fort_Hays_State_University.jpg' },
+      rl_type_4: { by: 'Tomás Del Coro', license: 'CC BY-SA 4.0', file: 'Stinky%27s_TRASH-N-GO_(54875133957).jpg' },
+      fl_type_1: { by: 'Frank Deanrdo', license: 'CC BY 2.0', file: 'Mack_MR_Series.jpg' },
+      fl_type_2: { by: 'Trimetwes fan1003', license: 'CC BY-SA 4.0', file: 'Garbarino_Peterbilt_520.png' },
+      fl_type_3: { by: 'EarlRShumaker', license: 'CC BY 2.0', file: 'Mack_TerraPro_LE.jpg' },
+      fl_carry_can: { by: 'mark6mauno', license: 'CC BY 2.0', file: 'Peterbilt_Refuse_Truck_(14222837655).jpg' },
+      sl_type_1: { by: 'carol', license: 'CC BY-SA 3.0', file: 'Mountain_View_Waste_Collection_1.jpg' },
+      sl_type_2: { by: 'Greg Goebel', license: 'CC BY-SA 2.0', file: 'Mack_trash_hauler_truck.jpg' },
+      sl_type_3: { by: 'XtraJovial', license: 'CC BY 4.0', file: 'EDCO-1395.jpg' }
+    };
+
+    const truckPopup = document.getElementById('truck-popup');
+
+    function pictureButton(item, className, text) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = className;
+      button.textContent = text;
+      button.dataset.truck = item.type;
+      button.setAttribute('aria-label', `See the ${item.name}: ${item.based_on}`);
+      return button;
+    }
+
+    function showTruck(event) {
+      const button = event.target.closest && event.target.closest('[data-truck]');
+      const item = button && vehicleType(button.dataset.truck);
+      truckPopup.hidden = !item;
+      if (!item) return;
+      const picture = document.createElement('img');
+      const name = document.createElement('strong');
+      const model = document.createElement('span');
+      const credit = document.createElement('small');
+      const photo = TRUCK_PHOTOS[item.type];
+      if (!photo) { truckPopup.hidden = true; return; }
+      credit.textContent = `Photo: ${photo.by}, ${photo.license}`;
+      picture.src = `reference/${item.type}.jpg`;
+      picture.alt = '';
+      name.textContent = item.name;
+      model.textContent = item.based_on;
+      truckPopup.replaceChildren(picture, name, model, credit);
+      // Above the button, or below it when there is no room. Always inside the window.
+      const at = button.getBoundingClientRect();
+      const { offsetWidth: width, offsetHeight: height } = truckPopup;
+      truckPopup.style.left = Math.max(8, Math.min(at.left + at.width / 2 - width / 2, innerWidth - width - 8)) + 'px';
+      truckPopup.style.top = (at.top - height - 8 >= 8 ? at.top - height - 8 : at.bottom + 8) + 'px';
+    }
+
+    for (const name of ['mouseover', 'focusin', 'click']) document.addEventListener(name, showTruck);
+    document.addEventListener('scroll', () => { truckPopup.hidden = true; }, true);
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') truckPopup.hidden = true; }, true);
+    document.documentElement.addEventListener('mouseleave', () => { truckPopup.hidden = true; });
+
     // ---- References ----
 
     const referencesBox = document.getElementById('references');
@@ -1953,20 +2028,27 @@
           const row = document.createElement('div');
           const type = document.createElement('strong');
           type.textContent = item.name;
-          row.append(type, ...item.based_on.split('\n').map((model) => {
-            const line = document.createElement('span');
-            const photos = document.createElement('a');
-            const words = model.replace(/ \(.*\)$/, '') + ' garbage truck';
-            photos.href = 'https://www.google.com/search?udm=2&q=' + encodeURIComponent(words);
-            photos.target = '_blank';
-            photos.rel = 'noopener noreferrer';
-            photos.textContent = 'See photos';
-            photos.setAttribute('aria-label', 'See photos of the ' + words);
-            line.append(model, photos);
-            return line;
-          }));
+          const line = document.createElement('span');
+          line.append(item.based_on, pictureButton(item, 'see', 'See photo'));
+          row.append(type, line);
           return row;
         })];
+      }));
+      document.getElementById('photo-credits').replaceChildren(...vehicleTypes.filter((item) => TRUCK_PHOTOS[item.type]).map((item) => {
+        const photo = TRUCK_PHOTOS[item.type];
+        const row = document.createElement('li');
+        const link = (text, href) => {
+          const a = document.createElement('a');
+          a.href = href;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = text;
+          return a;
+        };
+        const [, kind, version] = photo.license.match(/^CC (\S+) (\S+)$/);
+        row.append(`${item.name}: `, link(photo.by, 'https://commons.wikimedia.org/wiki/File:' + photo.file), ', ',
+          link(photo.license, `https://creativecommons.org/licenses/${kind.toLowerCase()}/${version}/`), ', resized');
+        return row;
       }));
       settingsBox.hidden = true;
       referencesBox.hidden = false;
