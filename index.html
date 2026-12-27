@@ -17,7 +17,7 @@
     button:disabled { opacity: .6; cursor: default; }
     input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #8fd0ab; outline-offset: 1px; }
     #search button, #login-switch, #settings-cancel, #logout, #market-close { background: #fff; color: var(--green); }
-    #search button:hover, #login-switch:hover, #settings-cancel:hover, #logout:hover, #market-close:hover, #build:hover, .map-toggle:hover { background: var(--green-light); color: var(--green-dark); }
+    #search button:hover, #login-switch:hover, #settings-cancel:hover, #logout:hover, #market-close:hover, .map-toggle:hover { background: var(--green-light); color: var(--green-dark); }
     #map .leaflet-bar a { color: var(--green); }
     #map .leaflet-bar a:hover { background: var(--green-light); }
     #message { margin: 0; padding: 10px; color: #b00020; }
@@ -30,17 +30,35 @@
     .map-toggle[aria-pressed="true"], .map-toggle[aria-pressed="true"]:hover { background: var(--green); color: #fff; }
     .map-toggle svg { display: block; width: 100%; height: 100%; }
     #map.placing { cursor: crosshair; }
-    #build { position: fixed; left: 16px; bottom: 32px; z-index: 1000; width: 60px; height: 60px; padding: 12px; border: 2px solid var(--green); border-radius: 12px; background: #fff; color: var(--green); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
-    #build[aria-pressed="true"], #build[aria-pressed="true"]:hover { background: var(--green); color: #fff; }
-    #build svg { display: block; width: 100%; height: 100%; }
-    #owned { position: fixed; left: 88px; bottom: 32px; z-index: 1000; width: 260px; max-width: calc(100vw - 104px); max-height: 110px; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; border: 2px solid var(--green); border-radius: 12px; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); list-style: none; }
-    #owned:empty { display: none; }
-    #owned li + li { border-top: 1px solid #cfe3d7; }
-    #owned button { display: block; width: 100%; padding: 8px 14px; border: 0; border-radius: 0; background: #fff; color: var(--green); text-align: left; line-height: 1.3; }
-    #owned button:hover { background: var(--green-light); color: var(--green-dark); }
-    #owned button:focus-visible { outline-offset: -4px; }
-    #owned span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #owned .kind { color: #4d6b5a; font-size: 12px; font-weight: 400; }
+    #buildings { position: fixed; left: 16px; bottom: 24px; z-index: 1000; display: flex; flex-direction: column; width: 400px; max-width: calc(100vw - 32px); border: 2px solid var(--green); border-radius: 12px; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); overflow: hidden; }
+    #buildings button { padding: 6px 12px; font-size: 14px; }
+    #buildings .top { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--green-light); }
+    #buildings h2 { margin: 0; font-size: 17px; color: var(--green-dark); }
+    #buildings .top input { padding: 6px 10px; font-size: 14px; }
+    #build[aria-pressed="true"] { background: var(--green-dark); border-color: var(--green-dark); }
+    #filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-bottom: 1px solid #cfe3d7; }
+    #filters button { padding: 4px 14px; border-radius: 999px; }
+    #filters button[aria-pressed="false"], #buildings .details { background: #fff; color: var(--green); }
+    #filters button[aria-pressed="false"]:hover, #buildings .details:hover { background: var(--green-light); color: var(--green-dark); }
+    #owned { height: 190px; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+    #owned > li { padding: 8px 12px; }
+    #owned > li + li { border-top: 1px solid #cfe3d7; }
+    #owned .row { display: flex; align-items: center; gap: 8px; }
+    #owned .go { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 4px; border: 0; background: none; color: var(--green); font-size: 16px; text-align: left; }
+    #owned .go:hover { background: var(--green-light); color: var(--green-dark); }
+    #owned .go svg { flex: none; width: 20px; }
+    #owned .go span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #owned ul { margin: 4px 0 0; padding: 0 0 0 4px; list-style: none; }
+    #owned ul li { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 14px; }
+    #owned ul svg { flex: none; width: 34px; color: var(--green); }
+    #owned .status { flex: none; min-width: 26px; padding: 1px 6px; border-radius: 6px; background: #d9dedb; color: #44504a; font-size: 12px; font-weight: 700; text-align: center; }
+    #owned .none { color: #4d6b5a; font-size: 14px; }
+    /* Small screens have no room for the panel next to a popup, or while picking a spot. */
+    @media (max-width: 760px) {
+      #buildings.popup-open { display: none; }
+      #buildings.placing #filters, #buildings.placing #owned { display: none; }
+    }
+    @media (max-height: 620px) { #owned { height: 110px; } }
     .building-icon { padding: 5px; border: 2px solid #fff; border-radius: 8px; background: var(--green); color: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .5); }
     .building-icon svg { display: block; width: 100%; height: 100%; }
     #search button { flex: none; }
@@ -143,8 +161,15 @@
     </div>
   </div>
 
-  <button id="build" hidden type="button" aria-label="Place a Yard" title="Place a Yard" aria-pressed="false"></button>
-  <ul id="owned" aria-label="Your buildings"></ul>
+  <section id="buildings" aria-labelledby="buildings-title" hidden>
+    <div class="top">
+      <h2 id="buildings-title">Buildings</h2>
+      <button id="build" type="button" aria-pressed="false">New building</button>
+      <input id="building-search" type="search" placeholder="Search" aria-label="Search your buildings">
+    </div>
+    <div id="filters" role="group" aria-label="Filter by type"></div>
+    <ul id="owned"></ul>
+  </section>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://unpkg.com/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin=""></script>
@@ -447,13 +472,14 @@
     }
 
     const buildButton = document.getElementById('build');
-    buildButton.innerHTML = BUILDING_SVG;
     let placing = false;
 
     function setPlacing(on) {
       placing = on;
       buildButton.setAttribute('aria-pressed', String(on));
+      buildButton.textContent = on ? 'Click the map' : 'New building';
       map.getContainer().classList.toggle('placing', on);
+      buildingsPanel.classList.toggle('placing', on);
     }
 
     // ---- Vehicles ----
@@ -577,10 +603,46 @@
       buildings.forEach((entry) => entry.refresh());
     }
 
-    // ---- List of owned buildings ----
+    // ---- Buildings panel ----
 
+    // Add new building types here, and to the check on the buildings table.
+    const BUILDING_TYPES = [
+      { type: 'yard', name: 'Yard', plural: 'Yards' }
+    ];
+
+    const buildingsPanel = document.getElementById('buildings');
+    const buildingSearch = document.getElementById('building-search');
+    const filterBar = document.getElementById('filters');
     const ownedList = document.getElementById('owned');
+    let shownType = null; // null means every type
     let ownedWaiting = false;
+
+    filterBar.append(...[{ type: null, plural: 'Show all' }, ...BUILDING_TYPES].map(({ type, plural }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = plural;
+      button.dataset.type = type || '';
+      button.addEventListener('click', () => {
+        shownType = type;
+        ownedList.scrollTop = 0;
+        refreshOwned();
+      });
+      return button;
+    }));
+    buildingSearch.addEventListener('input', () => {
+      ownedList.scrollTop = 0;
+      refreshOwned();
+    });
+
+    // On wide screens, popups open to the right of the panel instead of under it.
+    function besidePanel() {
+      return { autoPanPaddingTopLeft: window.innerWidth > 760 ? [432, 10] : [10, 10] };
+    }
+    window.addEventListener('resize', () => {
+      buildings.forEach((entry) => Object.assign(entry.marker.getPopup().options, besidePanel()));
+    });
+    map.on('popupopen', () => buildingsPanel.classList.add('popup-open'));
+    map.on('popupclose', () => buildingsPanel.classList.remove('popup-open'));
 
     // Many buildings can change at once, so the list is redrawn at most once per frame.
     function refreshOwned() {
@@ -588,26 +650,57 @@
       ownedWaiting = true;
       requestAnimationFrame(() => {
         ownedWaiting = false;
-        const entries = [...buildings.values()].sort((a, b) => a.building.name.localeCompare(b.building.name, undefined, { numeric: true }));
-        ownedList.replaceChildren(...entries.map((entry) => {
-          const item = document.createElement('li');
-          const button = document.createElement('button');
-          const name = document.createElement('span');
-          const kind = document.createElement('span');
-          button.type = 'button';
-          button.title = entry.building.name;
-          name.textContent = entry.building.name;
-          kind.className = 'kind';
-          kind.textContent = 'Yard';
-          button.append(name, kind);
-          button.addEventListener('click', () => {
-            map.closePopup();
-            map.setView(entry.marker.getLatLng(), 17);
-          });
-          item.append(button);
-          return item;
-        }));
+        for (const button of filterBar.children) {
+          button.setAttribute('aria-pressed', String(button.dataset.type === (shownType || '')));
+        }
+        const wanted = buildingSearch.value.trim().toLowerCase();
+        const entries = [...buildings.values()]
+          .filter(({ building }) => (!shownType || building.type === shownType) && building.name.toLowerCase().includes(wanted))
+          .sort((a, b) => a.building.name.localeCompare(b.building.name, undefined, { numeric: true }));
+        ownedList.replaceChildren(...entries.map(ownedItem));
+        if (!entries.length) {
+          const empty = document.createElement('li');
+          empty.className = 'none';
+          empty.textContent = buildings.size ? 'No buildings match.' : 'You have no buildings yet. Click New building to place one.';
+          ownedList.append(empty);
+        }
       });
+    }
+
+    function ownedItem(entry) {
+      const item = document.createElement('li');
+      item.innerHTML = `<div class="row"><button type="button" class="go">${BUILDING_SVG}<span></span></button><button type="button" class="details">Details</button></div><ul></ul>`;
+      const { id, name } = entry.building;
+      const go = item.querySelector('.go');
+      const details = item.querySelector('.details');
+      go.title = name;
+      go.querySelector('span').textContent = name;
+      go.addEventListener('click', () => {
+        map.closePopup();
+        map.setView(entry.marker.getLatLng(), 17);
+      });
+      details.setAttribute('aria-label', 'Details for ' + name);
+      details.addEventListener('click', () => {
+        const spot = entry.marker.getLatLng();
+        if (!map.getBounds().contains(spot)) map.setView(spot, map.getZoom(), { animate: false });
+        entry.marker.openPopup();
+      });
+
+      const parked = vehiclesIn(id);
+      item.querySelector('ul').append(...parked.map((vehicle) => {
+        const row = document.createElement('li');
+        // Vehicles have no status yet, so this is only a placeholder.
+        row.innerHTML = '<span class="status" title="No status yet">&ndash;</span>' + truckPicture(vehicle.type);
+        row.append(vehicleName(vehicle.type));
+        return row;
+      }));
+      if (!parked.length) {
+        const none = document.createElement('li');
+        none.className = 'none';
+        none.textContent = 'No vehicles';
+        item.querySelector('ul').append(none);
+      }
+      return item;
     }
 
     // Adds a building to the map, or updates it if it is already there.
@@ -619,13 +712,13 @@
         return;
       }
 
-      const entry = { building: { slots: 1, ...building } };
+      const entry = { building: { slots: 1, type: 'yard', ...building } };
       const label = document.createElement('span');
       entry.marker = L.marker([building.lat, building.lng], { icon: buildingIcon })
         .bindTooltip(label, { direction: 'bottom', offset: [0, 18] })
         .addTo(map);
       const panel = makePanel(entry);
-      entry.marker.bindPopup(panel.element, { minWidth: 250, maxWidth: 250 });
+      entry.marker.bindPopup(panel.element, { minWidth: 250, maxWidth: 250, ...besidePanel() });
       entry.marker.on('popupopen', () => {
         setPlacing(false);
         panel.reset();
@@ -798,7 +891,7 @@
       const truckId = crypto.randomUUID();
 
       const preview = L.marker(spot, { icon: buildingIcon, interactive: false, opacity: 0.6 }).addTo(map);
-      const popup = L.popup({ offset: [0, -14], maxWidth: 320, minWidth: 260 }).setLatLng(spot).setContent(nameForm);
+      const popup = L.popup({ offset: [0, -14], maxWidth: 320, minWidth: 260, ...besidePanel() }).setLatLng(spot).setContent(nameForm);
       popup.on('remove', () => preview.remove());
 
       nameForm.addEventListener('submit', async (event) => {
@@ -864,7 +957,7 @@
     function loadGame() {
       loadAccount();
       loadVehicleTypes();
-      loadAll('buildings', 'id, name, lat, lng, slots', showBuilding);
+      loadAll('buildings', 'id, type, name, lat, lng, slots', showBuilding);
       loadAll('vehicles', 'id, building_id, type, created_at', showVehicle);
     }
 
@@ -907,6 +1000,8 @@
       settingsBox.hidden = true;
     });
 
+    refreshOwned();
+
     // ---- Accounts ----
 
     const loginBox = document.getElementById('login');
@@ -922,7 +1017,7 @@
 
     function setPlayer(id) {
       loginBox.hidden = Boolean(id);
-      buildButton.hidden = !id;
+      buildingsPanel.hidden = !id;
       settingsButton.hidden = !id;
       if (id === playerId) return;
 
@@ -933,6 +1028,8 @@
       buildings.forEach((entry) => entry.marker.remove());
       buildings.clear();
       vehicles.clear();
+      buildingSearch.value = '';
+      shownType = null;
       closeMarket();
       refreshOwned();
       settingsBox.hidden = true;
