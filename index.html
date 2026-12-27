@@ -4,64 +4,84 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Map</title>
+  <script>
+    // Before anything is drawn, so a dark page never flashes white first.
+    try { if (localStorage.getItem('map-site.dark-ui') === 'yes') document.documentElement.classList.add('dark-ui'); } catch (error) { console.error(error); }
+  </script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <style>
-    :root { --green: #00703c; --green-dark: #00532d; --green-light: #e4f2ea; }
+    :root {
+      --green: #00703c; --green-dark: #00532d; --surface: #fff; --text: #1a1f1c; --muted: #4d6b5a;
+      --accent: #00703c; --accent-strong: #00532d; --edge: #00703c; --line: #cfe3d7; --dash: #9cc7af;
+      --soft: #e4f2ea; --soft-hover: #cfe8da; --chip: #d9dedb; --chip-text: #44504a; --danger: #b00020;
+    }
+    /* Dark mode from Settings. The map has its own dark layer. */
+    :root.dark-ui {
+      color-scheme: dark;
+      --surface: #0f1211; --text: #e6ece8; --muted: #9db3a7;
+      --accent: #55c98f; --accent-strong: #8ee3b8; --edge: #1f8f58; --line: #2b3831; --dash: #3f6350;
+      --soft: #1a2b22; --soft-hover: #24402f; --chip: #333c37; --chip-text: #c9d3cd; --danger: #ff8b91;
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; font-family: system-ui, sans-serif; }
+    body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: var(--surface); color: var(--text); font-family: system-ui, sans-serif; }
     form { display: flex; gap: 8px; padding: 10px; }
     #search { background: var(--green); }
-    input { flex: 1; min-width: 0; padding: 10px; font: inherit; font-size: 16px; border: 2px solid var(--green); border-radius: 8px; }
-    button { padding: 10px 18px; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; border: 2px solid var(--green); border-radius: 8px; background: var(--green); color: #fff; }
+    input { flex: 1; min-width: 0; padding: 10px; font: inherit; font-size: 16px; border: 2px solid var(--edge); border-radius: 8px; background: var(--surface); color: inherit; }
+    button { padding: 10px 18px; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; border: 2px solid var(--edge); border-radius: 8px; background: var(--green); color: #fff; }
     button:hover { background: var(--green-dark); border-color: var(--green-dark); }
     button:disabled { opacity: .6; cursor: default; }
     input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #8fd0ab; outline-offset: 1px; }
-    #search button, #login-switch, #settings-close, #logout, #market-close, .card .plain, #open-references { background: #fff; color: var(--green); }
-    #search button:hover, #login-switch:hover, #settings-close:hover, #logout:hover, #market-close:hover, .card .plain:hover, #open-references:hover, #layers[aria-expanded="false"]:hover, .layers-menu button:hover { background: var(--green-light); color: var(--green-dark); }
-    #map .leaflet-bar a { color: var(--green); }
-    #map .leaflet-bar a:hover { background: var(--green-light); }
-    #message { margin: 0; padding: 10px; color: #b00020; }
+    #search button, #login-switch, #settings-close, #logout, #market-close, .card .plain, #open-references { background: var(--surface); color: var(--accent); }
+    #search button:hover, #login-switch:hover, #settings-close:hover, #logout:hover, #market-close:hover, .card .plain:hover, #open-references:hover, #layers[aria-expanded="false"]:hover, .layers-menu button:hover { background: var(--soft); color: var(--accent-strong); }
+    #map .leaflet-bar a { background: var(--surface); color: var(--accent); }
+    .dark-ui #map .leaflet-bar a { border-color: var(--line); }
+    #map .leaflet-popup-content-wrapper, #map .leaflet-popup-tip { background: var(--surface); color: var(--text); }
+    #map .leaflet-popup-close-button { color: var(--muted); }
+    .dark-ui #map .leaflet-control-attribution { background: rgba(15, 18, 17, .85); color: var(--muted); }
+    .dark-ui #map .leaflet-control-attribution a { color: var(--accent); }
+    #map .leaflet-bar a:hover { background: var(--soft); }
+    #message { margin: 0; padding: 10px; color: var(--danger); }
     #message:empty { display: none; }
     #map { flex: 1; width: 100%; }
     #map.dark, #map.satellite { background: #1b1f1d; }
     #map.dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.95) contrast(.9); }
     .layers { position: relative; }
-    #layers { display: block; width: 44px; height: 44px; margin-left: auto; padding: 8px; background: #fff; color: var(--green); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+    #layers { display: block; width: 44px; height: 44px; margin-left: auto; padding: 8px; background: var(--surface); color: var(--accent); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
     #layers[aria-expanded="true"] { background: var(--green); color: #fff; }
     #layers svg { display: block; width: 100%; height: 100%; }
-    .layers-menu { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 6px; border: 2px solid var(--green); border-radius: 10px; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
-    .layers-menu button { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 8px; border: 0; background: none; color: var(--green); font-size: 15px; }
+    .layers-menu { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 6px; border: 2px solid var(--edge); border-radius: 10px; background: var(--surface); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+    .layers-menu button { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 8px; border: 0; background: none; color: var(--accent); font-size: 15px; }
     .layers-menu button[aria-pressed="true"], .layers-menu button[aria-pressed="true"]:hover { background: var(--green); color: #fff; }
     .layers-menu svg { flex: none; width: 22px; height: 22px; }
     #map.placing { cursor: crosshair; }
-    #buildings { position: fixed; left: 16px; bottom: 24px; z-index: 1000; display: flex; flex-direction: column; width: 400px; max-width: calc(100vw - 32px); border: 2px solid var(--green); border-radius: 12px; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); overflow: hidden; }
+    #buildings { position: fixed; left: 16px; bottom: 24px; z-index: 1000; display: flex; flex-direction: column; width: 400px; max-width: calc(100vw - 32px); border: 2px solid var(--edge); border-radius: 12px; background: var(--surface); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); overflow: hidden; }
     #buildings button { padding: 6px 12px; font-size: 14px; }
-    #buildings .top { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--green-light); }
-    #buildings h2 { margin: 0; font-size: 17px; color: var(--green-dark); }
+    #buildings .top { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--soft); }
+    #buildings h2 { margin: 0; font-size: 17px; color: var(--accent-strong); }
     #buildings .top input { padding: 6px 10px; font-size: 14px; }
     #build[aria-pressed="true"] { background: var(--green-dark); border-color: var(--green-dark); }
-    #filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-bottom: 1px solid #cfe3d7; }
+    #filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
     #filters button { padding: 4px 14px; border-radius: 999px; }
-    #filters button[aria-pressed="false"], #buildings .details { background: #fff; color: var(--green); }
-    #filters button[aria-pressed="false"]:hover, #buildings .details:hover { background: var(--green-light); color: var(--green-dark); }
+    #filters button[aria-pressed="false"], #buildings .details { background: var(--surface); color: var(--accent); }
+    #filters button[aria-pressed="false"]:hover, #buildings .details:hover { background: var(--soft); color: var(--accent-strong); }
     #owned { height: 190px; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
     #owned > li { padding: 8px 12px; }
-    #owned > li + li { border-top: 1px solid #cfe3d7; }
+    #owned > li + li { border-top: 1px solid var(--line); }
     #owned .row { display: flex; align-items: center; gap: 8px; }
-    #owned .go { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 4px; border: 0; background: none; color: var(--green); font-size: 16px; text-align: left; }
-    #owned .go:hover { background: var(--green-light); color: var(--green-dark); }
+    #owned .go { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 4px; border: 0; background: none; color: var(--accent); font-size: 16px; text-align: left; }
+    #owned .go:hover { background: var(--soft); color: var(--accent-strong); }
     #owned .go svg { flex: none; width: 20px; }
     #owned .go span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #owned ul { margin: 4px 0 0; padding: 0 0 0 4px; list-style: none; }
     #owned ul li { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 14px; }
     .truck-image { display: block; object-fit: contain; }
     #owned .truck-image { flex: none; width: 34px; height: 22px; }
-    #owned ul svg { flex: none; width: 34px; color: var(--green); }
+    #owned ul svg { flex: none; width: 34px; color: var(--accent); }
     #owned .vehicle { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 2px 4px; border: 0; background: none; color: inherit; font-weight: 400; text-align: left; }
-    #owned .vehicle:hover { background: var(--green-light); color: var(--green-dark); }
+    #owned .vehicle:hover { background: var(--soft); color: var(--accent-strong); }
     #owned .vehicle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #owned .status { flex: none; min-width: 26px; padding: 1px 6px; border-radius: 6px; background: #d9dedb; color: #44504a; font-size: 12px; font-weight: 700; text-align: center; }
-    #owned .none { color: #4d6b5a; font-size: 14px; }
+    #owned .status { flex: none; min-width: 26px; padding: 1px 6px; border-radius: 6px; background: var(--chip); color: var(--chip-text); font-size: 12px; font-weight: 700; text-align: center; }
+    #owned .none { color: var(--muted); font-size: 14px; }
     /* Small screens have no room for the panel next to a popup, or while picking a spot. */
     @media (max-width: 760px) {
       #buildings.popup-open, .popup-open .leaflet-control-container .leaflet-top { display: none; }
@@ -83,14 +103,14 @@
       #search #open-icons { padding: 8px 12px; font-size: 14px; }
     }
     .overlay { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 45, 24, .65); }
-    .overlay form, .overlay .card { flex-direction: column; gap: 12px; width: 100%; max-width: 340px; padding: 24px; border-radius: 12px; background: #fff; }
+    .overlay form, .overlay .card { flex-direction: column; gap: 12px; width: 100%; max-width: 340px; padding: 24px; border-radius: 12px; background: var(--surface); }
     .overlay .card { display: flex; max-height: 100%; overflow-y: auto; }
     #vehicle .title { display: flex; align-items: center; gap: 12px; }
     #vehicle .title > div { flex: 1; min-width: 0; }
     #vehicle h1 { overflow-wrap: anywhere; }
     #vehicle p { margin: 0; font-size: 14px; }
     #vehicle-picture .truck-image { width: 84px; height: 60px; }
-    #vehicle-picture svg { display: block; width: 84px; color: var(--green); }
+    #vehicle-picture svg { display: block; width: 84px; color: var(--accent); }
     #vehicle .small { padding: 6px 12px; font-size: 14px; }
     #vehicle form { flex-direction: row; flex-wrap: wrap; gap: 8px; max-width: none; padding: 0; }
     #vehicle form input { flex: 1 1 100%; }
@@ -104,14 +124,14 @@
     #icons .card { max-width: 460px; }
     #icons .tabs { display: flex; gap: 8px; }
     #icons .tabs button { flex: 1; padding: 8px; font-size: 15px; }
-    #icons .tabs button[aria-selected="false"] { background: #fff; color: var(--green); }
-    #icons .tabs button[aria-selected="false"]:hover { background: var(--green-light); color: var(--green-dark); }
+    #icons .tabs button[aria-selected="false"] { background: var(--surface); color: var(--accent); }
+    #icons .tabs button[aria-selected="false"]:hover { background: var(--soft); color: var(--accent-strong); }
     #icons #browse-list, #icons #pack-images, #icons #view-units { max-height: min(300px, 45vh); overflow-y: auto; }
     #icons li.pack { padding: 0; }
-    #icons li.pack button { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; padding: 10px 12px; border: 0; background: none; color: var(--green); text-align: left; }
-    #icons li.pack button:hover { background: var(--green-light); }
+    #icons li.pack button { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; padding: 10px 12px; border: 0; background: none; color: var(--accent); text-align: left; }
+    #icons li.pack button:hover { background: var(--soft); }
     #icons li.pack .names { flex: 1; min-width: 130px; overflow-wrap: anywhere; }
-    #icons .by { display: block; color: #4d6b5a; font-size: 13px; font-weight: 400; }
+    #icons .by { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
     #icons li.pack svg, #icons li.pack .truck-image { width: 48px; height: 28px; }
     #view-units { flex-direction: row !important; flex-wrap: wrap; }
     #view-units li { flex: 1; flex-direction: column; min-width: 110px; }
@@ -122,83 +142,85 @@
     #icons-browse, #icons-view, #icons-home, #icons-edit { display: flex; flex-direction: column; gap: 12px; }
     #icons p { margin: 0; font-size: 14px; }
     #icons ul { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
-    #icons li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 2px solid #cfe3d7; border-radius: 10px; }
-    #icons li.in-use { border-color: var(--green); background: var(--green-light); }
+    #icons li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 2px solid var(--line); border-radius: 10px; }
+    #icons li.in-use { border-color: var(--edge); background: var(--soft); }
     #icons li > span { flex: 1; min-width: 90px; font-weight: 600; overflow-wrap: anywhere; }
-    #icons li svg, #icons li .truck-image { flex: none; width: 64px; height: 40px; color: var(--green); }
+    #icons li svg, #icons li .truck-image { flex: none; width: 64px; height: 40px; color: var(--accent); }
     #icons .small { padding: 6px 12px; font-size: 14px; }
     #icons form { flex-direction: row; gap: 8px; max-width: none; padding: 0; }
     #icons form input { flex: 1; }
     #market p { margin: 0; font-size: 14px; }
     #market ul { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
-    #market li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 2px solid #cfe3d7; border-radius: 10px; }
-    #market li svg { flex: none; width: 72px; color: var(--green); }
+    #market li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 2px solid var(--line); border-radius: 10px; }
+    #market li svg { flex: none; width: 72px; color: var(--accent); }
     #market li div { flex: 1; min-width: 0; font-weight: 600; }
     #references .card { max-width: 460px; }
     #references p { margin: 0; font-size: 14px; }
     #references-list { max-height: 55vh; margin: 0; overflow-y: auto; }
-    #references h2 { position: sticky; top: 0; margin: 0; padding: 6px 0; background: #fff; color: var(--green-dark); font-size: 16px; }
-    #references-list > div { padding: 8px 0; border-top: 1px solid #cfe3d7; }
+    #references h2 { position: sticky; top: 0; margin: 0; padding: 6px 0; background: var(--surface); color: var(--accent-strong); font-size: 16px; }
+    #references-list > div { padding: 8px 0; border-top: 1px solid var(--line); }
     #references strong { display: block; font-weight: 600; }
-    #references .see { flex: none; padding: 0; border: 0; background: none; color: var(--green); font-size: 14px; font-weight: 600; text-decoration: underline; cursor: help; }
-    #icons .tip { flex: none; width: 26px; height: 26px; padding: 0; border: 2px solid var(--green); border-radius: 50%; background: #fff; color: var(--green); font-size: 14px; font-weight: 700; line-height: 1; cursor: help; }
+    #references .see { flex: none; padding: 0; border: 0; background: none; color: var(--accent); font-size: 14px; font-weight: 600; text-decoration: underline; cursor: help; }
+    #icons .tip { flex: none; width: 26px; height: 26px; padding: 0; border: 2px solid var(--edge); border-radius: 50%; background: var(--surface); color: var(--accent); font-size: 14px; font-weight: 700; line-height: 1; cursor: help; }
     #icons .tip:hover, #icons .tip:focus-visible { background: var(--green); color: #fff; }
-    #truck-popup { position: fixed; z-index: 5000; width: min(380px, calc(100vw - 16px)); padding: 10px; border: 2px solid var(--green); border-radius: 10px; background: #fff; color: #1d2b23; font-size: 14px; text-align: center; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); pointer-events: none; }
-    #truck-popup img { display: block; width: 100%; aspect-ratio: 3 / 2; margin-bottom: 6px; object-fit: contain; background: #eef2f0; }
+    #truck-popup { position: fixed; z-index: 5000; width: min(380px, calc(100vw - 16px)); padding: 10px; border: 2px solid var(--edge); border-radius: 10px; background: var(--surface); color: var(--text); font-size: 14px; text-align: center; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); pointer-events: none; }
+    #truck-popup img { display: block; width: 100%; aspect-ratio: 3 / 2; margin-bottom: 6px; object-fit: contain; background: var(--soft); }
     #truck-popup strong, #truck-popup span, #truck-popup small { display: block; }
-    #truck-popup small { color: #4d6b5a; }
+    #truck-popup small { color: var(--muted); }
     #references details { font-size: 13px; }
-    #references summary { cursor: pointer; color: #4d6b5a; }
+    #references summary { cursor: pointer; color: var(--muted); }
     #references ul { max-height: 25vh; margin: 6px 0 0; padding-left: 18px; overflow-y: auto; }
-    #references a { color: var(--green); }
-    #references span { display: flex; justify-content: space-between; gap: 12px; margin: 4px 8px 0 0; color: #4d6b5a; font-size: 14px; }
+    #references a { color: var(--accent); }
+    #references span { display: flex; justify-content: space-between; gap: 12px; margin: 4px 8px 0 0; color: var(--muted); font-size: 14px; }
     #market .card { max-width: 480px; }
     #market ul { max-height: 50vh; overflow-y: auto; }
-    #market li.kind { position: sticky; top: 0; z-index: 1; padding: 6px 2px; border: 0; border-radius: 0; background: #fff; color: var(--green-dark); font-weight: 700; }
-    #market li .price { color: var(--green-dark); font-weight: 700; }
-    #market li span { display: block; color: #4d6b5a; font-size: 14px; font-weight: 400; }
-    .overlay h1 { margin: 0; font-size: 22px; color: var(--green); }
+    #market li.kind { position: sticky; top: 0; z-index: 1; padding: 6px 2px; border: 0; border-radius: 0; background: var(--surface); color: var(--accent-strong); font-weight: 700; }
+    #market li .price { color: var(--accent-strong); font-weight: 700; }
+    #market li span { display: block; color: var(--muted); font-size: 14px; font-weight: 400; }
+    .overlay h1 { margin: 0; font-size: 22px; color: var(--accent); }
     .overlay label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
-    .overlay select { width: 100%; padding: 10px; font: inherit; font-size: 16px; border: 2px solid var(--green); border-radius: 8px; background: #fff; color: inherit; }
+    .overlay select { width: 100%; padding: 10px; font: inherit; font-size: 16px; border: 2px solid var(--edge); border-radius: 8px; background: var(--surface); color: inherit; }
     .overlay input { flex: none; }
     #open-references { margin-top: 12px; }
+    #dark-ui-row { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
+    #dark-ui { width: 20px; height: 20px; margin: 0; accent-color: var(--green); }
     #settings-name { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
-    .form-message { margin: 0; color: #b00020; font-size: 14px; }
+    .form-message { margin: 0; color: var(--danger); font-size: 14px; }
     .form-message:empty { display: none; }
     [hidden] { display: none !important; }
     .building-panel { display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
-    .building-panel h2 { margin: 0; font-size: 18px; color: var(--green); overflow-wrap: anywhere; }
+    .building-panel h2 { margin: 0; font-size: 18px; color: var(--accent); overflow-wrap: anywhere; }
     .building-panel p { margin: 0; }
     .building-panel .title { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 14px; }
     .building-panel .rename { padding: 0; flex-wrap: wrap; }
     .building-panel .rename input { flex: 1 1 100%; }
     .building-panel .small { padding: 6px 12px; font-size: 14px; }
-    .building-panel .plain { background: #fff; color: var(--green); }
-    .building-panel .plain:hover { background: var(--green-light); color: var(--green-dark); }
+    .building-panel .plain { background: var(--surface); color: var(--accent); }
+    .building-panel .plain:hover { background: var(--soft); color: var(--accent-strong); }
     .building-panel .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: 150px; margin: 6px 0 0; padding: 0; overflow-y: auto; list-style: none; }
-    .building-panel .slots li { padding: 12px 0; border: 2px dashed #9cc7af; border-radius: 8px; color: #4d6b5a; font-size: 12px; text-align: center; }
+    .building-panel .slots li { padding: 12px 0; border: 2px dashed var(--dash); border-radius: 8px; color: var(--muted); font-size: 12px; text-align: center; }
     .building-panel .slots button { width: 100%; height: 100%; padding: 6px 2px; border: 0; background: none; color: inherit; font-size: 12px; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; }
-    .building-panel .slots button:hover { background: #cfe8da; }
-    .building-panel .slots li.filled { padding: 0; border-style: solid; border-color: var(--green); background: var(--green-light); color: var(--green-dark); font-weight: 600; line-height: 1.15; }
+    .building-panel .slots button:hover { background: var(--soft-hover); }
+    .building-panel .slots li.filled { padding: 0; border-style: solid; border-color: var(--edge); background: var(--soft); color: var(--accent-strong); font-weight: 600; line-height: 1.15; }
     .building-panel .slots .truck-image { width: 44px; height: 26px; margin: 0 auto 3px; }
     .building-panel .slots svg { display: block; width: 44px; margin: 0 auto 3px; }
-    .fill-bar { height: 16px; margin-top: 6px; overflow: hidden; border: 2px solid var(--green); border-radius: 999px; background: #fff; }
+    .fill-bar { height: 16px; margin-top: 6px; overflow: hidden; border: 2px solid var(--edge); border-radius: 999px; background: var(--surface); }
     .fill-bar > div { height: 100%; background: var(--green); transition: width .4s; }
     #owned .fill-bar { height: 8px; margin: 6px 4px 2px; border-width: 1px; }
-    #owned .tons { margin: 0 4px; color: #4d6b5a; font-size: 13px; }
-    .building-panel .error { color: #b00020; }
+    #owned .tons { margin: 0 4px; color: var(--muted); font-size: 13px; }
+    .building-panel .error { color: var(--danger); }
     .building-panel .error:empty { display: none; }
     .name-form { flex-direction: column; padding: 14px 0 0; }
     .name-form fieldset { display: flex; gap: 6px; margin: 0; padding: 0; border: 0; }
     .name-form legend { margin-bottom: 6px; padding: 0; font-size: 14px; }
-    .name-form label { position: relative; flex: 1; padding: 8px 2px; border: 2px solid #cfe3d7; border-radius: 8px; color: var(--green); font-size: 12px; font-weight: 600; text-align: center; cursor: pointer; }
-    .name-form label:hover, .name-form label:has(:checked) { background: var(--green-light); }
-    .name-form label:has(:checked) { border-color: var(--green); }
+    .name-form label { position: relative; flex: 1; padding: 8px 2px; border: 2px solid var(--line); border-radius: 8px; color: var(--accent); font-size: 12px; font-weight: 600; text-align: center; cursor: pointer; }
+    .name-form label:hover, .name-form label:has(:checked) { background: var(--soft); }
+    .name-form label:has(:checked) { border-color: var(--edge); }
     .name-form label:has(:focus-visible) { outline: 3px solid #8fd0ab; outline-offset: 1px; }
     .name-form label svg { display: block; height: 30px; margin: 0 auto 4px; }
     .name-form [type="radio"] { position: absolute; left: 50%; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; }
     .name-form p { margin: 0; font-size: 14px; }
-    .name-form .error { color: #b00020; }
+    .name-form .error { color: var(--danger); }
     .name-form .error:empty { display: none; }
   </style>
 </head>
@@ -231,6 +253,7 @@
       <h1>Settings</h1>
       <p id="settings-name"></p>
       <label>Currency <select id="currency"></select></label>
+      <label id="dark-ui-row"><input id="dark-ui" type="checkbox"> Dark mode for menus and buttons</label>
       <p id="settings-message" class="form-message" role="alert"></p>
       <button id="open-references" type="button" class="plain">References</button>
       <button id="logout" type="button">Log out</button>
@@ -764,7 +787,7 @@
     function truckPicture(type) {
       return '<svg viewBox="0 0 64 34" fill="currentColor" aria-hidden="true">' + (TRUCK_PARTS[(vehicleType(type) || {}).category] || '<path d="M8 6h35v19H8z"/>') +
         '<path fill-rule="evenodd" d="M45 10h10l6 8v7H45zM48 13v5h9l-3.700-5z"/>' +
-        '<g stroke="#fff" stroke-width="1.500"><circle cx="15" cy="27" r="5"/><circle cx="27" cy="27" r="5"/><circle cx="52" cy="27" r="5"/></g></svg>';
+        '<g style="stroke: var(--surface)" stroke-width="1.500"><circle cx="15" cy="27" r="5"/><circle cx="27" cy="27" r="5"/><circle cx="52" cy="27" r="5"/></g></svg>';
     }
 
     // A vehicle's own image comes first, then the icon package in use, then the default drawing.
@@ -1967,6 +1990,14 @@
     });
     document.getElementById('settings-close').addEventListener('click', () => { settingsBox.hidden = true; });
     document.getElementById('settings-form').addEventListener('submit', (event) => event.preventDefault());
+
+    // Dark menus are remembered in this browser, like the map layer.
+    const darkUi = document.getElementById('dark-ui');
+    darkUi.checked = document.documentElement.classList.contains('dark-ui');
+    darkUi.addEventListener('change', () => {
+      document.documentElement.classList.toggle('dark-ui', darkUi.checked);
+      try { localStorage.setItem('map-site.dark-ui', darkUi.checked ? 'yes' : 'no'); } catch (error) { console.error(error); }
+    });
 
     // Picking a currency saves it right away.
     currencyInput.addEventListener('change', async () => {
