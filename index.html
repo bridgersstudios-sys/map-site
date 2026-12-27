@@ -2368,7 +2368,7 @@
     }
 
     function dumpsterSize(size) {
-      return dumpsterSizes.find((item) => item.yards === size) || { yards: size, name: 'Dumpster', price: 0, max_lbs: 0, customers: '', days_to_fill: 1, hourly: Array(24).fill(1) };
+      return dumpsterSizes.find((item) => item.yards === size) || { yards: size, name: 'Dumpster', price: 0, max_lbs: 0, pay: 0, customers: '', days_to_fill: 1, hourly: Array(24).fill(1) };
     }
 
     // "10:42 PM", or "Mon 10:42 PM" when it isn't today.
@@ -2429,6 +2429,16 @@
       return a.full + (b.full - a.full) * (now - a.time) / (b.time - a.time);
     }
 
+    // Half of what the customer pays. The database charges it, once for each time a dumpster is left full.
+    const FINE_AFTER = 24 * 3600000;
+    function fineOf(size) {
+      return Math.floor(dumpsterSize(size).pay / 2);
+    }
+    function fineNote({ size, full_at, fined }) {
+      if (fined) return `You were fined ${formatMoney(fineOf(size))}. It won't be fined again until it's emptied.`;
+      return full_at ? `Empty it by ${clock(Date.parse(full_at) + FINE_AFTER)} or pay a ${formatMoney(fineOf(size))} fine.` : '';
+    }
+
     function levelName(full) {
       return full >= 1 ? 'full' : full >= 0.75 ? 'nearly' : 'fine';
     }
@@ -2483,7 +2493,7 @@
         if (text.dataset.style === 'short') { text.textContent = percent; return; }
         const { max_lbs: most } = dumpsterSize(dumpster.size);
         const { points } = fillPlan(dumpster);
-        text.textContent = full >= 1 ? `Full: ${tons(most)} lbs`
+        text.textContent = full >= 1 ? `Full: ${tons(most)} lbs. ${fineNote(dumpster)}`
           : `${percent} full, ${tons(Math.floor(full * most))} of ${tons(most)} lbs. Full around ${clock(points[points.length - 1].time)}.`;
       });
       customers.forEach(({ customer, marker }) => {
@@ -2552,12 +2562,20 @@
       state.customers.forEach(showCustomer);
       for (const id of fillPlans.keys()) if (!dumpsters.some((one) => one.id === id)) fillPlans.delete(id);
       for (const id of roads.keys()) if (!trips.some((one) => one.id === id)) roads.delete(id);
+      const news = [];
       if (state.sold.length) {
-        const total = state.sold.reduce((sum, one) => sum + one.money, 0);
-        showMessage(state.sold.length === 1
-          ? `There was no room in the Yard, so a ${dumpsterSize(state.sold[0].size).name} was sold for ${formatMoney(total)}.`
-          : `There was no room in the Yard, so ${state.sold.length} dumpsters were sold for ${formatMoney(total)}.`);
+        const total = formatMoney(state.sold.reduce((sum, one) => sum + one.money, 0));
+        news.push(state.sold.length === 1
+          ? `There was no room in the Yard, so a ${dumpsterSize(state.sold[0].size).name} was sold for ${total}.`
+          : `There was no room in the Yard, so ${state.sold.length} dumpsters were sold for ${total}.`);
       }
+      if (state.fines.length) {
+        const total = formatMoney(state.fines.reduce((sum, one) => sum + one.money, 0));
+        news.push(state.fines.length === 1
+          ? `You were fined ${total} because the dumpster at ${state.fines[0].address} was full for over 24 hours.`
+          : `You were fined ${total} because ${state.fines.length} dumpsters were full for over 24 hours.`);
+      }
+      if (news.length) showMessage(news.join(' '));
       if (account) setAccount({ money: state.money });
       loadRoads();
       redrawDumpsters();
@@ -2591,7 +2609,7 @@
 
     async function loadDumpsterSizes() {
       const player = playerId;
-      const { data, error } = await db.from('dumpster_sizes').select('yards, name, price, max_lbs, customers, days_to_fill, hourly').order('yards');
+      const { data, error } = await db.from('dumpster_sizes').select('yards, name, price, pay, max_lbs, customers, days_to_fill, hourly').order('yards');
       if (player !== playerId) return;
       if (error) {
         console.error(error);
@@ -2763,8 +2781,10 @@
         lastFills = now;
         updateFills();
       }
-      // Something was due since the last answer, such as a truck arriving.
-      const due = trips.flatMap((trip) => [trip.starts_at, trip.arrives_at, trip.ends_at]).some((time) => Date.parse(time) > stateTime && Date.parse(time) <= now);
+      // Something was due since the last answer, such as a truck arriving or a fine.
+      const times = trips.flatMap((trip) => [trip.starts_at, trip.arrives_at, trip.ends_at]).map((time) => Date.parse(time));
+      dumpsters.forEach((one) => { if (one.full_at && !one.fined) times.push(Date.parse(one.full_at) + FINE_AFTER); });
+      const due = times.some((time) => time > stateTime && time <= now);
       if (due && Date.now() > nextTry) loadDumpsters();
     }, 1000);
 
@@ -3195,7 +3215,7 @@
         const row = document.createElement('li');
         row.innerHTML = DUMPSTER_SVG + '<div></div><button type="button">Buy</button>';
         const short = account && account.money < size.price;
-        const lines = [formatMoney(size.price) + (short ? ' (not enough money)' : ''), `Holds up to ${tons(size.max_lbs)} lbs (${size.max_lbs / 2000} tons)`, size.customers].map((text, i) => {
+        const lines = [formatMoney(size.price) + (short ? ' (not enough money)' : ''), `Holds up to ${tons(size.max_lbs)} lbs (${size.max_lbs / 2000} tons)`, `Pays ${formatMoney(size.pay)} each time a full one is emptied`, size.customers].map((text, i) => {
           const line = document.createElement('span');
           line.textContent = text;
           if (!i) line.className = 'price';
