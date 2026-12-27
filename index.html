@@ -702,6 +702,7 @@
       <label id="group-name-row">Name <input id="group-name" type="text" maxlength="60"></label>
       <p id="group-message" class="form-message" role="alert"></p>
       <button id="group-save" type="submit">Save group</button>
+      <button id="group-more" type="button" class="plain">Add more cans</button>
       <button id="group-send" type="button" class="plain">Send a truck to this group</button>
       <button id="group-remove" type="button" class="plain">Ungroup</button>
       <button id="group-cancel" type="button" class="plain">Cancel</button>
@@ -5105,6 +5106,13 @@
           if (openGroups.has(group.id)) openGroups.delete(group.id); else openGroups.add(group.id);
           refreshOwned();
         }, 'Edit', () => openGroupBox({ group }));
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'details add';
+      add.textContent = 'Add cans';
+      add.setAttribute('aria-label', `Add cans to ${group.name}`);
+      add.addEventListener('click', () => startAdding(group));
+      item.querySelector('.details').before(add);
       item.classList.add('group');
       item.querySelector('.go').setAttribute('aria-expanded', String(open));
       const sorted = members.map((one) => ({ one, level: canLevel([one.id]) })).sort((a, b) => b.level - a.level).map(({ one }) => one);
@@ -5369,7 +5377,7 @@
 
     // ---- Groups ----
 
-    let grouping = false;
+    let grouping = false; // True for a new group, or the group that gets more cans.
     let boxStart = null;
     let boxShape = null;
     let grouped = null; // What the group box is working on: { homes } from the map, or { group }.
@@ -5390,7 +5398,8 @@
       }
       const box = document.getElementById('group-note');
       box.hidden = !on;
-      box.querySelector('span').textContent = note || 'Drag a box on the map around the trash cans to group.';
+      box.querySelector('span').textContent = note || (on && on.id ? `Drag a box around the cans to add to ${on.name}.` : 'Drag a box on the map around the trash cans to group.');
+      document.getElementById('group-stop').textContent = on && on.id ? 'Done' : 'Cancel';
       refreshMapMode();
     }
     document.getElementById('group-cans').addEventListener('click', () => setGrouping(!grouping));
@@ -5417,24 +5426,45 @@
       if (!shape) return;
       const homes = homesOnly().filter((one) => shape.contains([one.lat, one.lng])).map((one) => one.id);
       if (!homes.length) {
-        setGrouping(true, 'There were no trash cans in that box. Try again.');
+        setGrouping(grouping, 'There were no trash cans in that box. Try again.');
         return;
       }
+      if (grouping.id) { addToGroup(grouping, homes); return; }
       setGrouping(false);
       openGroupBox({ homes });
     });
-    mapElement.addEventListener('pointercancel', () => { if (grouping) setGrouping(true); });
+    mapElement.addEventListener('pointercancel', () => { if (grouping) setGrouping(grouping); });
+
+    function startAdding(group) {
+      foldPanel(true);
+      setGrouping(group);
+    }
+
+    // Stays ready for another box, so a whole street can be added in parts. Cans in other groups are left alone.
+    async function addToGroup(group, homes) {
+      const fresh = homes.filter((id) => !groupNames.has(customers.get(id).customer.group_id));
+      if (!fresh.length) {
+        setGrouping(group, 'Those cans are already in a group. Drag around cans without one.');
+        return;
+      }
+      setGrouping(group, 'Adding...');
+      const said = {};
+      const name = groupNames.get(group.id) || group.name;
+      const saved = await saveGroup(group.id, name, fresh, said);
+      if (grouping !== group) return;
+      setGrouping(group, saved ? `Added ${fresh.length} ${fresh.length === 1 ? 'can' : 'cans'}. ${name} has ${groupMembers(group.id).length} now. Drag another box, or press Done.` : said.textContent);
+    }
 
     function openGroupBox(work) {
       grouped = { ...work, id: work.group ? work.group.id : crypto.randomUUID(), asked: false };
       const editing = Boolean(work.group);
       document.getElementById('group-title').textContent = editing ? 'Edit group' : 'Group trash cans';
       document.getElementById('group-count').textContent = editing
-        ? 'To add more cans, drag a box around them and pick this group.' : `${work.homes.length} trash ${work.homes.length === 1 ? 'can' : 'cans'} picked.`;
+        ? '' : `${work.homes.length} trash ${work.homes.length === 1 ? 'can' : 'cans'} picked.`;
       document.getElementById('group-pick-row').hidden = editing || !groups.length;
       groupPick.replaceChildren(new Option('New group', ''), ...groups.map((group) => new Option(group.name, group.id)));
       groupName.value = editing ? work.group.name : '';
-      groupRemove.hidden = document.getElementById('group-send').hidden = !editing;
+      groupRemove.hidden = document.getElementById('group-send').hidden = document.getElementById('group-more').hidden = !editing;
       groupRemove.textContent = 'Ungroup';
       groupMessage.textContent = '';
       groupBox.hidden = false;
@@ -5446,6 +5476,11 @@
       groupBox.hidden = true;
       grouped = null;
     }
+    document.getElementById('group-more').addEventListener('click', () => {
+      const { group } = grouped;
+      closeGroupBox();
+      startAdding(group);
+    });
     document.getElementById('group-send').addEventListener('click', () => {
       const { id } = grouped;
       closeGroupBox();
