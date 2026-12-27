@@ -3527,15 +3527,33 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       changeTimer = setTimeout(() => { if (playerId) loadDumpsters(); }, 500);
     }
 
+    // A container truck's road there, with its own road home. A road home that isn't known is null.
+    function bothWays(route, home) {
+      return { ...measure(readRoad(route)), home: home ? measure(readRoad(home)) : null };
+    }
+
     async function loadRoads() {
       const player = playerId;
       const missing = trips.filter((trip) => !roads.has(trip.id)).map((trip) => trip.id);
       if (!missing.length) return;
-      const { data, error } = await db.from('trips').select('id, route').in('id', missing);
+      const { data, error } = await db.from('trips').select('id, route, back_route').in('id', missing);
       if (player !== playerId) return;
       if (error) { console.error(error); return; }
-      data.forEach(({ id, route }) => roads.set(id, measure(readRoad(route))));
+      data.forEach(({ id, route, back_route: home }) => roads.set(id, bothWays(route, home)));
       moveTrucks();
+      // Trips from before this was saved: look up the way home, so the truck doesn't drive back on the wrong side.
+      for (const { id, back_route: home } of data) {
+        const trip = trips.find((one) => one.id === id);
+        const road = roads.get(id);
+        if (home || !trip || !road || !road.points.length || !buildings.has(trip.yard_id)) continue;
+        const [lat, lng] = road.points[road.points.length - 1];
+        try {
+          road.home = measure(readRoad((await findRoad({ lat, lng }, buildings.get(trip.yard_id).building)).route));
+        } catch (problem) {
+          console.error(problem);
+        }
+        if (player !== playerId) return;
+      }
     }
 
     // ---- Roads ----
@@ -3681,7 +3699,9 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const drives = trips.map((trip) => {
         const [start, there, end] = [trip.starts_at, trip.arrives_at, trip.ends_at].map(Date.parse);
         const back = now >= there;
-        return { id: trip.vehicle_id, out: now >= start && now < end, road: roads.get(trip.id), back, from: back ? there : start, to: back ? end : tripReach(trip) };
+        const road = roads.get(trip.id);
+        const own = back && road && road.home; // Without its own road home, it drives the same road the other way.
+        return { id: trip.vehicle_id, out: now >= start && now < end, road: own || road, back: back && !own, from: back ? there : start, to: back ? end : tripReach(trip) };
       });
       [...runs, ...cartTrips].forEach((run) => {
         if (!run.leg) return;
@@ -4320,7 +4340,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       let road = null;
       let text = '';
       try {
-        road = await findRoad(home, mine.customer);
+        road = { ...await findRoad(home, mine.customer), home: await findRoad(mine.customer, home) };
       } catch (error) {
         console.error(error);
         text = error.noRoad ? 'There\'s no road to that spot. Pick somewhere else.' : 'Could not get directions. Try again in a moment.';
@@ -4328,7 +4348,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       if (order !== mine || orderTruck.value !== vehicle.id) return;
       if (road) {
         const leaves = Math.max(serverNow(), ...truckTrips(vehicle.id).map((trip) => Date.parse(trip.ends_at)));
-        text = `${(road.meters / 1609.34).toFixed(1)} miles, ${howLong(road.seconds)} each way. Gets there around ${clock(leaves + road.seconds * 1000)}, takes ${minutes(STOP_TIMES.dropOff)} to ${mine.kind === 'deliver' ? 'set the dumpster down' : 'load the dumpster'}, and ${mine.vehicle ? 'leaves for good' : 'is back'} around ${clock(leaves + (road.seconds * 2 + STOP_TIMES.dropOff) * 1000)}.`;
+        text = `${(road.meters / 1609.34).toFixed(1)} miles, ${howLong(road.seconds)} there and ${howLong(road.home.seconds)} back. Gets there around ${clock(leaves + road.seconds * 1000)}, takes ${minutes(STOP_TIMES.dropOff)} to ${mine.kind === 'deliver' ? 'set the dumpster down' : 'load the dumpster'}, and ${mine.vehicle ? 'leaves for good' : 'is back'} around ${clock(leaves + (road.seconds + road.home.seconds + STOP_TIMES.dropOff) * 1000)}.`;
         if (mine.kind === 'retrieve') text += ` If ${home.name} has no room when it gets back, the dumpster is sold for ${formatMoney(Math.floor(mine.dumpster.paid / 2))}.`;
       }
       orderInfo.textContent = text;
@@ -4368,11 +4388,11 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         sent = box ? await db.rpc(mine.vehicle ? 'starter_dumpster' : 'send_dumpster', {
           trip_id: id, dumpster_id: box.id, truck_id: truck, customer_id: customer.id, customer_address: customer.address,
           customer_lat: customer.lat, customer_lng: customer.lng, road: road.route, road_meters: road.meters, road_seconds: road.seconds,
-          customer_business: business, customer_place: place
+          customer_business: business, customer_place: place, home_road: road.home.route, home_seconds: road.home.seconds
         }) : { error: new Error('Dumpster is not in a yard') };
       } else {
         sent = await db.rpc('retrieve_dumpster', {
-          trip_id: id, dumpster_id: mine.dumpster.id, truck_id: truck, road: road.route, road_meters: road.meters, road_seconds: road.seconds
+          trip_id: id, dumpster_id: mine.dumpster.id, truck_id: truck, road: road.route, road_meters: road.meters, road_seconds: road.seconds, home_road: road.home.route, home_seconds: road.home.seconds
         });
       }
       if (player !== playerId) return;
@@ -4385,7 +4405,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         }
         return;
       }
-      roads.set(id, measure(readRoad(road.route)));
+      roads.set(id, bothWays(road.route, road.home.route));
       if (order === mine) closeOrder();
       useDumpsterState(sent.data);
       if (mine.vehicle) { if (starter) placeStarter(); else openStarter('dumpsters'); }
@@ -7299,7 +7319,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     });
 
     // The roads home from where the truck is now.
-    async function wayBack(vehicleId, { run, box }) {
+    async function wayBack(vehicleId, { run }) {
       const marker = truckMarkers.get(vehicleId);
       if (!marker) throw new Error('No truck on the map yet');
       const { lat, lng } = L.latLng(marker.drive ? truckSpot(marker.drive, serverNow()).spot : marker.getLatLng());
@@ -7311,8 +7331,6 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         return { spot, home: legs[legs.length - 1], dump: legs.length > 1 ? legs[0] : null };
       }
       const [home] = await findLegs([spot, yard]);
-      // Container trucks drive back along their road in reverse, so it's saved the other way around.
-      if (box) home.road = packRoad(readRoad(home.road).reverse());
       return { spot, home };
     }
 
@@ -7334,7 +7352,13 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         return found ? { key: `${carts.id} ${carts.leg} ${found.length}`, done: found.slice(0, carts.leg - 1).map(points), left: found.slice(carts.leg - 1).map(points) } : null;
       }
       const box = truckTrips(vehicleId).find((trip) => Date.parse(trip.starts_at) <= now);
-      if (box) return roads.has(box.id) ? { key: box.id + box.arrives_at, done: [], left: [roads.get(box.id).points] } : null;
+      if (box) {
+        const road = roads.get(box.id);
+        if (!road) return null;
+        const back = Date.parse(box.arrives_at) <= now;
+        const home = road.home ? [road.home.points] : [];
+        return { key: `${box.id}${box.arrives_at}${back}${home.length}`, done: back && road.home ? [road.points] : [], left: back && road.home ? home : [road.points, ...home] };
+      }
       const run = runsOf(vehicleId).find((one) => one.leg);
       const found = run && planRoads.get(run.plan_id);
       if (!found) return null;
