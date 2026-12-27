@@ -129,6 +129,7 @@
     #vehicle-seats label > span { flex: 0 0 60px; }
     #vehicle-seats select { min-width: 0; }
     #vehicle-ready { font-weight: 600; color: var(--accent); }
+    #vehicle-load { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
     #vehicle-ready.not { color: var(--danger); }
     #staff p { margin: 0; font-size: 14px; }
     #staff ul { max-height: 45vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
@@ -573,6 +574,8 @@
       <label id="vehicle-crew-pick" class="crew">Crew size <select id="vehicle-crew"></select></label>
       <div id="vehicle-seats"></div>
       <p id="vehicle-ready"></p>
+      <div id="vehicle-load"></div>
+      <button id="vehicle-more" type="button">Send to more stops</button>
       <button id="vehicle-hire" type="button" class="small plain">Hire employees</button>
       <form id="vehicle-rename" hidden>
         <input id="vehicle-new-name" type="text" maxlength="60" aria-label="New vehicle name" required>
@@ -1504,6 +1507,21 @@
       const job = truckNote(vehicle.id);
       ready.textContent = job || crewNote(vehicle);
       ready.classList.toggle('not', emptySeats(vehicle) > 0);
+      const load = document.getElementById('vehicle-load');
+      load.hidden = !kind || !kind.tons;
+      if (!load.hidden) {
+        const [run] = runsOf(vehicle.id);
+        const lbs = run ? run.load_lbs : 0;
+        const bar = fillBar({ filled: Math.min(lbs, truckRoom(vehicle)), capacity: truckRoom(vehicle) });
+        const part = lbs / truckRoom(vehicle);
+        if (part >= 0.8) bar.dataset.level = part >= 0.98 ? 'full' : 'nearly';
+        const text = document.createElement('span');
+        text.textContent = `${Math.floor(Math.min(1, part) * 100)}% full, ${tons(lbs / 2000)} of ${tons(kind.tons)} tons`;
+        load.replaceChildren(bar, text);
+      }
+      const more = document.getElementById('vehicle-more');
+      more.hidden = !openTrip(vehicle.id);
+      if (!more.hidden) more.textContent = kind.category === 'rear_loader' ? 'Send to more cans' : 'Send to another dumpster';
       document.getElementById('vehicle-hire').hidden = !home || !emptySeats(vehicle) || employeesIn(vehicle.building_id).some((person) => !person.vehicle_id);
       if (!vehicleCrew.disabled) {
         vehicleCrew.replaceChildren(...Array.from({ length: maxCrew }, (_, i) => new Option(i ? `${i + 1} people` : '1 person (driver only)', i + 1)));
@@ -1521,6 +1539,13 @@
     }
 
     document.getElementById('vehicle-close').addEventListener('click', closeVehicle);
+    document.getElementById('vehicle-more').addEventListener('click', () => {
+      const truck = openVehicle;
+      const run = openTrip(truck);
+      if (!run) return;
+      closeVehicle();
+      openRoute('now', { kind: plans.get(run.plan_id).kind, truck });
+    });
     document.getElementById('vehicle-home').addEventListener('click', () => {
       const vehicle = findVehicle(openVehicle);
       const home = vehicle && buildings.get(vehicle.building_id);
@@ -2591,6 +2616,7 @@
       closeVehicle();
       closeStaff();
       referencesBox.hidden = true;
+      settingsBox.hidden = true;
     });
     map.on('click', (event) => {
       if (!placing) return;
@@ -4138,6 +4164,16 @@
       return runs.filter((run) => run.vehicle_id === vehicleId);
     }
 
+    // The trip a truck is on that can get more stops: one sent by hand. Scheduled routes keep their stops.
+    function openTrip(vehicleId) {
+      return runs.find((run) => run.vehicle_id === vehicleId && run.leg && !run.route_id && plans.has(run.plan_id));
+    }
+
+    // Nothing left to do but unload and go home, so the truck can turn around.
+    function stopsDone(run) {
+      return run.leg !== 'main' && run.stop === plans.get(run.plan_id).stops.length;
+    }
+
     function stopName(id) {
       return customers.has(id) ? customerName(customers.get(id).customer) : 'the next stop';
     }
@@ -4526,6 +4562,56 @@
       return { id: crypto.randomUUID(), yard_id: yard.id, landfill_id: dump.id, kind, groups: streets, stops, seconds: take('seconds'), roads: take('road') };
     }
 
+    // More stops for a truck that's out. They come after the ones it has left. When it has none, it goes there from where it is now.
+    async function moreStops(run, picked) {
+      const plan = plans.get(run.plan_id);
+      const dump = buildings.get(plan.landfill_id).building;
+      const yard = buildings.get(plan.yard_id).building;
+      const marker = truckMarkers.get(run.vehicle_id);
+      const last = customers.get(plan.stops[plan.stops.length - 1]);
+      let start = last ? last.customer : dump;
+      let spot = null;
+      if (stopsDone(run)) {
+        if (!marker) throw new Error('No truck on the map yet');
+        const { lat, lng } = L.latLng(marker.drive ? truckSpot(marker.drive, serverNow()).spot : marker.getLatLng());
+        start = spot = { lat, lng };
+      }
+      const stops = plan.kind === 'residential' ? await sortStops(start, dump, picked) : picked;
+      const people = stops.map((id) => customers.get(id).customer);
+      const main = await findLegs([start, ...people]);
+      const around = await findLegs([dump, ...people.flatMap((one) => [one, dump]), yard], plan.kind === 'residential' ? 15 : 5);
+      const lists = { main, out: around.filter((_, i) => i % 2 === 1), back: around.filter((_, i) => i % 2 === 0) };
+      const take = (key) => Object.fromEntries(Object.entries(lists).map(([name, legs]) => [name, legs.map((leg) => leg[key])]));
+      return { id: crypto.randomUUID(), stops, spot, seconds: take('seconds'), roads: take('road') };
+    }
+
+    // Adds the picked stops to the trip. The truck can reach something while the roads are looked up, so it tries twice.
+    async function sendMore(mine, truck, player) {
+      for (let attempt = 0; ; attempt += 1) {
+        const run = openTrip(truck);
+        if (!run) return { error: { message: 'Truck is home' } };
+        const old = planRoads.get(run.plan_id);
+        const fresh = mine.stops.filter((id) => customers.has(id) && !plans.get(run.plan_id).stops.includes(id));
+        if (!fresh.length) return db.rpc('dumpster_state'); // They are all in it already, maybe from a try whose answer got lost.
+        const key = [run.plan_id, run.leg, run.stop, ...fresh].join();
+        if (!mine.more || mine.moreKey !== key || mine.more.spot) {
+          mine.more = await moreStops(run, fresh);
+          mine.moreKey = key;
+        }
+        if (player !== playerId) return { error: { message: '' } };
+        const { more } = mine;
+        const result = await db.rpc('reroute_run', { run_id: run.id, at_plan: run.plan_id, at_leg: run.leg, at_stop: run.stop, more });
+        if (!result.error && old) {
+          const added = structuredClone(more.roads);
+          planRoads.set(more.id, { main: [...old.main, ...added.main], out: [...old.out, ...added.out], back: [...old.back.slice(0, -1), ...added.back] });
+        }
+        if (!result.error || attempt || result.error.message !== 'Truck moved on') return result;
+        const { data, error } = await db.rpc('dumpster_state');
+        if (error || player !== playerId) return result;
+        useDumpsterState(data);
+      }
+    }
+
     // When a customer leaves, or a picked group gets more cans, the route needs new roads.
     async function mendRoutes() {
       const player = playerId;
@@ -4562,7 +4648,7 @@
       return [...buildings.values()].map(({ building }) => building).filter(({ type }) => type === 'landfill');
     }
 
-    function openRoute(mode, { route = null, stops = [], kind = 'commercial' } = {}) {
+    function openRoute(mode, { route = null, stops = [], kind = 'commercial', truck = null } = {}) {
       const plan = route && plans.get(route.plan_id);
       draft = { mode, route, kind: plan ? plan.kind : kind, id: route ? route.id : crypto.randomUUID(), stops: plan ? plan.stops.filter((id) => customers.has(id)) : stops, plan: null, busy: false, asked: false };
       const saved = mode === 'route';
@@ -4578,11 +4664,13 @@
         .filter((one) => (vehicleType(one.type) || {}).category === (draft.kind === 'residential' ? 'rear_loader' : 'front_loader') && buildings.has(one.building_id) && (saved || !emptySeats(one)))
         .sort((a, b) => Boolean(truckNote(a.id)) - Boolean(truckNote(b.id)));
       routeTruck.replaceChildren(...trucks.map((one) => new Option(
-        `${vehicleLabel(one)}, ${buildings.get(one.building_id).building.name}${emptySeats(one) ? ' (needs more crew)' : !saved && truckNote(one.id) ? ' (out, goes after)' : ''}`, one.id)));
+        `${vehicleLabel(one)}, ${buildings.get(one.building_id).building.name}${emptySeats(one) ? ' (needs more crew)' : saved || !truckNote(one.id) ? '' : openTrip(one.id) ? ' (out, can add stops)' : ' (out, goes after)'}`, one.id)));
       if (route && trucks.some((one) => one.id === route.vehicle_id)) routeTruck.value = route.vehicle_id;
+      if (truck) routeTruck.value = truck;
       routeDump.replaceChildren(...landfills().map((one) => new Option(`${one.name} (${tons(one.capacity - one.filled)} tons free)`, one.id)));
       if (plan) routeDump.value = plan.landfill_id; else pickNearestDump();
       picking = false;
+      draft.first = draft.stops.join();
       routeBox.hidden = false;
       refreshRoute();
       document.getElementById('route-cancel').focus();
@@ -4617,12 +4705,28 @@
       return [...customers.keys()].filter((id) => customers.get(id).customer.kind !== 'residential');
     }
 
+    // The picked stops that the trip doesn't have yet.
+    function newStops(run) {
+      const { stops } = plans.get(run.plan_id);
+      return draft.stops.filter((id) => !stops.includes(id));
+    }
+
+    function tripText(run, vehicle, fresh, lbs) {
+      const plan = plans.get(run.plan_id);
+      const load = `It's out with ${tons(run.load_lbs / 2000)} of ${tons(truckRoom(vehicle) / 2000)} tons on board.`;
+      if (!fresh.length) return `${load} ${draft.stops.length ? 'Those are already part of this trip. Pick something else.' : 'Pick where it goes next.'}`;
+      const there = `About ${lbs < 2000 ? tons(lbs) + ' lbs' : tons(lbs / 2000) + ' tons'} at the new ${fresh.length === 1 ? 'stop' : 'stops'}.`;
+      const left = plan.stops.length - run.stop;
+      return `${load} ${there} ${stopsDone(run) ? `It goes there next, and only unloads first when it's too full.` : `It goes there after the ${left === 1 ? 'stop' : `${left} stops`} it has left.`}`;
+    }
+
     function crewText(vehicle) {
       const people = Math.max(1, crewSize(vehicle));
       return `With ${people === 1 ? 'only a driver' : `a crew of ${people}`}, each can takes ${crewPace(vehicle)} seconds.${people < 3 ? ' More crew makes it faster.' : ''}`;
     }
 
     function refreshRoute() {
+      if (draft) draft.leave = false;
       if (!draft) return;
       draft.stops = draft.stops.filter((id) => customers.has(id));
       const cans = draft.kind === 'residential';
@@ -4652,13 +4756,17 @@
         ? `Stops, in order: ${draft.stops.length} of ${Math.min(people.length, MAX_STOPS)} picked` : 'You have no dumpster customers yet.';
       document.getElementById('route-tools').hidden = !people.length;
       document.getElementById('route-sort').hidden = cans; // Cans are always put in the best order.
-      const lbs = draft.stops.flatMap(dumpstersAt).filter((one) => one.filling_since).reduce((sum, one) => sum + Math.floor(fullness(one) * dumpsterSize(one.size).max_lbs), 0);
       const vehicle = findVehicle(routeTruck.value);
+      const trip = draft.mode === 'now' && vehicle && openTrip(vehicle.id);
+      const fresh = trip ? newStops(trip) : draft.stops;
+      routeDump.parentElement.hidden = Boolean(trip); // It keeps the landfill it already has.
+      const lbs = fresh.flatMap(dumpstersAt).filter((one) => one.filling_since).reduce((sum, one) => sum + Math.floor(fullness(one) * dumpsterSize(one.size).max_lbs), 0);
       document.getElementById('route-info').textContent = !vehicle ? (draft.mode === 'now' ? `You need a ${cans ? 'rear' : 'front'} loader with its crew.` : `You need a ${cans ? 'rear' : 'front'} loader first. Buy one in a Yard's vehicle market.`)
         : !routeDump.value ? 'You need a landfill first, so the truck has somewhere to unload.'
+        : trip ? tripText(trip, vehicle, fresh, lbs)
         : draft.stops.length ? `About ${lbs < 2000 ? tons(lbs) + ' lbs' : tons(lbs / 2000) + (tons(lbs / 2000) === '1' ? ' ton' : ' tons')} there right now. This truck holds ${tons(truckRoom(vehicle) / 2000)} tons, goes to the landfill when it's full, and unloads there before it goes home.` + (cans ? ` The best order is worked out for you. ${crewText(vehicle)}` : '') : cans ? 'Pick at least one can or group.' : 'Pick at least one stop.';
-      routeSave.textContent = draft.busy ? (cans ? 'Planning the best route...' : 'Finding the way...') : draft.mode === 'now' ? 'Send the truck' : 'Save route';
-      routeSave.disabled = draft.busy || !vehicle || !routeDump.value || !draft.stops.length;
+      routeSave.textContent = draft.busy ? (cans ? 'Planning the best route...' : 'Finding the way...') : trip ? 'Add to its trip' : draft.mode === 'now' ? 'Send the truck' : 'Save route';
+      routeSave.disabled = draft.busy || !vehicle || !routeDump.value || !fresh.length;
       routeDelete.textContent = draft.asked ? 'Click again to delete this route' : 'Delete route';
       routeDelete.disabled = draft.busy;
       markPicks();
@@ -4746,6 +4854,8 @@
 
     const ROUTE_PROBLEMS = {
       'Truck needs a driver': 'That truck needs a driver first.',
+      'Truck is home': 'That truck just got home. Send it out again.',
+      'Truck moved on': 'The truck just reached something. Try again.',
       'Bad directions': 'The directions didn\'t add up. Try again.',
       'Truck has too much to do': 'That truck already has 20 jobs waiting.',
       'Too far away': 'Every stop and the landfill have to be within 100 miles of the truck\'s Yard.',
@@ -4767,9 +4877,15 @@
         return;
       }
       const [yard, dump] = [draftYard(), buildings.get(routeDump.value).building];
+      let result;
+      const trip = mine.mode === 'now' && openTrip(truck);
+      const most = mine.kind === 'residential' ? MAX_CANS : MAX_STOPS;
+      if (trip && plans.get(trip.plan_id).stops.length + newStops(trip).length > most) {
+        routeMessage.textContent = `One trip can have up to ${most} stops. Pick fewer, or send another truck.`;
+        return;
+      }
       mine.busy = true;
       refreshRoute();
-      let result;
       try {
         // New roads are only needed when the truck will drive somewhere different.
         const cans = mine.kind === 'residential';
@@ -4779,14 +4895,14 @@
         const keyOf = (home, to, stops, some) => [home, to, ...(cans ? [...stops].sort() : stops), ...[...some].sort()].join();
         const key = keyOf(yard.id, dump.id, mine.stops, streets);
         const before = mine.route && plans.get(mine.route.plan_id);
-        const same = before && keyOf(before.yard_id, before.landfill_id, before.stops, before.groups) === key;
+        const same = trip || before && keyOf(before.yard_id, before.landfill_id, before.stops, before.groups) === key;
         if (!same && (!mine.plan || mine.planKey !== key)) {
           mine.plan = await makePlan(yard, dump, [...mine.stops], { kind: mine.kind, groups: streets });
           mine.planKey = key;
         }
         if (player !== playerId) return;
         const plan = same ? null : mine.plan;
-        result = mine.mode === 'now' ? await db.rpc('send_run', { run_id: mine.id, truck_id: truck, plan })
+        result = trip ? await sendMore(mine, truck, player) : mine.mode === 'now' ? await db.rpc('send_run', { run_id: mine.id, truck_id: truck, plan })
           : await db.rpc('save_route', { route_id: mine.id, route_name: name, truck_id: truck, leaves: routeTime.value, on_days: days, plan });
         if (!result.error && plan) planRoads.set(plan.id, structuredClone(plan.roads));
       } catch (error) {
@@ -5308,6 +5424,7 @@
       closeGroupBox();
       openRoute('now', { kind: 'residential' });
       pickCans(groupMembers(id));
+      draft.first = draft.stops.join();
     });
     document.getElementById('group-cancel').addEventListener('click', closeGroupBox);
 
@@ -5495,6 +5612,38 @@
     document.addEventListener('mousemove', (event) => { if (truckPopup.hidden) showTruck(event); });
     document.addEventListener('keydown', (event) => { if (event.key === 'Escape') truckPopup.hidden = true; }, true);
     document.documentElement.addEventListener('mouseleave', () => { truckPopup.hidden = true; });
+
+    // ---- Clicking beside a menu closes it ----
+
+    // It does what the menu's own button does, so a menu that can't be closed right now stays open.
+    const closers = {
+      settings: 'settings-close', market: 'market-close', staff: 'staff-close', upload: 'upload-cancel', icons: 'icons-close',
+      vehicle: 'vehicle-close', customer: 'customer-close', shop: 'shop-close', order: 'order-cancel', 'route-box': 'route-cancel', 'group-box': 'group-cancel'
+    };
+    for (const box of document.querySelectorAll('.overlay')) {
+      if (box.id === 'login') continue;
+      let pressed = false;
+      // Letting go beside the menu after selecting text in it doesn't count.
+      box.addEventListener('pointerdown', (event) => { pressed = event.target === box; });
+      box.addEventListener('click', (event) => {
+        if (event.target !== box || !pressed) return;
+        pressed = false;
+        if (box.id === 'references') { box.hidden = true; return; }
+        if (box.id === 'cart-box') {
+          // Back to the map, so the cans that were placed aren't lost.
+          const back = document.getElementById('cart-back');
+          (back.hidden ? document.getElementById('cart-cancel') : back).click();
+          return;
+        }
+        // Picking stops takes a while, so that needs a second click.
+        if (box.id === 'route-box' && draft && !draft.leave && [...draft.stops].join() !== draft.first) {
+          draft.leave = true;
+          routeMessage.textContent = 'Click outside again to close without saving.';
+          return;
+        }
+        document.getElementById(closers[box.id]).click();
+      });
+    }
 
     // ---- References ----
 
