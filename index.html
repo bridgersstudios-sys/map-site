@@ -113,6 +113,10 @@
     .overlay .card { display: flex; max-height: 100%; overflow-y: auto; }
     #vehicle .title { display: flex; align-items: center; gap: 8px; }
     #vehicle .title > div { flex: 1; min-width: 0; }
+    #vehicle.moves .title { margin: -24px -24px 0; padding: 24px 24px 0; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+    #vehicle.moves .card { box-shadow: 0 8px 30px rgba(0, 0, 0, .45); }
+    #vehicle.moving .title { cursor: grabbing; }
+    #vehicle.moved { background: none; }
     #vehicle h1 { font-size: 18px; overflow-wrap: anywhere; }
     #vehicle p { margin: 0; font-size: 14px; }
     #vehicle-picture .truck-image { width: 84px; height: 60px; }
@@ -1523,6 +1527,7 @@
       openVehicle = id;
       vehicleMode('view');
       vehicleBox.hidden = false;
+      placeVehicle();
       refreshVehicle();
       document.getElementById('vehicle-close').focus();
     }
@@ -6084,6 +6089,51 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         document.getElementById(closers[box.id]).click();
       });
     }
+
+    // ---- Moving the vehicle window ----
+
+    // Dragged by its top part. It stays where it was put until the page is closed. Phones keep the sheet at the bottom.
+    const vehicleCard = vehicleBox.querySelector('.card');
+    const vehicleSpot = { x: 0, y: 0 }; // How far it is from the middle.
+    let vehicleGrab = null;
+
+    function placeVehicle() {
+      const moves = !PHONE.matches;
+      // Keeps all of it on the screen.
+      const roomX = Math.max(0, (innerWidth - vehicleCard.offsetWidth) / 2);
+      const roomY = Math.max(0, (innerHeight - vehicleCard.offsetHeight) / 2);
+      const x = Math.max(-roomX, Math.min(roomX, vehicleSpot.x));
+      const y = Math.max(-roomY, Math.min(roomY, vehicleSpot.y));
+      vehicleBox.classList.toggle('moves', moves);
+      vehicleBox.classList.toggle('moved', moves && Boolean(vehicleSpot.x || vehicleSpot.y)); // The map isn't dimmed then.
+      vehicleCard.style.transform = moves && (x || y) ? `translate(${x}px, ${y}px)` : '';
+      return { x, y };
+    }
+
+    const vehicleHandle = vehicleCard.querySelector('.title');
+    vehicleHandle.addEventListener('pointerdown', (event) => {
+      if (PHONE.matches || event.button || event.target.closest('button')) return;
+      const { x, y } = placeVehicle();
+      vehicleGrab = { x: event.clientX - x, y: event.clientY - y };
+      vehicleHandle.setPointerCapture(event.pointerId);
+      vehicleBox.classList.add('moving');
+    });
+    vehicleHandle.addEventListener('pointermove', (event) => {
+      if (!vehicleGrab) return;
+      Object.assign(vehicleSpot, { x: event.clientX - vehicleGrab.x, y: event.clientY - vehicleGrab.y });
+      placeVehicle();
+    });
+    for (const end of ['pointerup', 'pointercancel']) {
+      vehicleHandle.addEventListener(end, () => {
+        if (!vehicleGrab) return;
+        vehicleGrab = null;
+        vehicleBox.classList.remove('moving');
+        Object.assign(vehicleSpot, placeVehicle());
+      });
+    }
+    // Its size changes, for example when it asks if you're sure.
+    new ResizeObserver(() => { if (!vehicleBox.hidden) placeVehicle(); }).observe(vehicleCard);
+    addEventListener('resize', () => { if (!vehicleBox.hidden) placeVehicle(); });
 
     // ---- References ----
 
