@@ -258,9 +258,10 @@
     .dumpster-icon.can { padding: 1px; border-radius: 5px; }
     #map .can-pin { cursor: grab; }
     #map .can-pin:active { cursor: grabbing; }
-    .can-pile { display: flex; align-items: center; gap: 4px; width: max-content; max-width: 170px; padding: 3px 9px 3px 6px; border: 2px solid currentColor; border-radius: 999px; background: #fff; color: #00703c; font-size: 14px; font-weight: 700; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); transform: translate(-50%, -50%); }
+    /* Picking stops for a route needs them, however far out the map is. */
+    #map.far:not(.picking) .dumpster-icon { display: none; }
+    .can-pile { display: flex; align-items: center; gap: 4px; width: max-content; padding: 3px 9px 3px 6px; border: 2px solid currentColor; border-radius: 999px; background: #fff; color: #00703c; font-size: 14px; font-weight: 700; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); transform: translate(-50%, -50%); }
     .can-pile svg { flex: none; width: 16px; }
-    .can-pile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .can-pile[data-level="waiting"] { color: #5f6a65; border-style: dashed; }
     .can-pile[data-level="nearly"] { color: #a86400; }
     .can-pile[data-level="full"] { color: #c62828; }
@@ -3179,6 +3180,7 @@
 
     // There can be thousands of cans, so only the ones on the screen are drawn. Zoomed out, cans that would
     // overlap become one icon with a number: a whole group when it fits in a small space, or else the area.
+    const FAR_ZOOM = 10; // From here out, only buildings and trucks are shown.
     const SINGLE_ZOOM = 17; // From here on, every can has its own icon.
     const PILE_SIZE = 80; // Pixels. Cans within this distance of the first one share an icon.
     const GROUP_SIZE = 180; // Pixels. A group wider than this is merged by area instead.
@@ -3239,10 +3241,10 @@
       const name = document.createElement('span');
       box.className = 'can-pile';
       box.innerHTML = CAN_SVG;
-      name.textContent = group ? `${group} (${ids.length})` : ids.length;
+      name.textContent = ids.length;
       box.append(name);
       const label = document.createElement('span');
-      const marker = L.marker(center, { icon: L.divIcon({ className: 'can-pile-spot', html: box, iconSize: [0, 0] }), zIndexOffset: group ? 300 : 0 });
+      const marker = L.marker(center, { icon: L.divIcon({ className: 'can-pile-spot', html: box, iconSize: [0, 0] }) });
       marker.box = box;
       marker.bindTooltip(label, { direction: 'bottom', offset: [0, 14] });
       marker.on('mouseover focus', () => {
@@ -3261,8 +3263,10 @@
 
     function drawCans() {
       const zoom = map.getZoom();
+      const far = zoom <= FAR_ZOOM;
+      mapElement.classList.toggle('far', far); // Hides the dumpsters.
       if (!piles || pilesZoom !== zoom) {
-        piles = makePiles(zoom);
+        piles = far ? [] : makePiles(zoom);
         pilesZoom = zoom;
       }
       const view = map.getBounds().pad(0.3);
@@ -5116,6 +5120,7 @@
     function refreshMapMode() {
       const waiting = placing || Boolean(delivering) || Boolean(placingCans) || grouping;
       mapElement.classList.toggle('placing', waiting);
+      mapElement.classList.toggle('picking', picking);
       buildingsPanel.classList.toggle('placing', waiting || picking);
     }
 
