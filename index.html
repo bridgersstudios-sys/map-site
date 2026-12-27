@@ -321,7 +321,8 @@
     #owned p { margin-block: 2px; }
     #owned .run .go svg { width: 34px; }
     #owned .approve { display: flex; align-items: center; gap: 8px; margin: 6px 4px; color: var(--accent); font-size: 14px; font-weight: 600; }
-    #owned .approve span { flex: 1; }
+    #owned .approve { flex-wrap: wrap; }
+    #owned .approve span { flex: 1 1 60%; }
     .dumpster-icon[data-pick]::after { content: attr(data-pick); position: absolute; top: -12px; right: -12px; min-width: 20px; padding: 1px 4px; border-radius: 999px; background: #00703c; color: #fff; font-size: 12px; font-weight: 700; text-align: center; }
     #route-box .card { max-width: 480px; }
     #route-box p { margin: 0; font-size: 14px; }
@@ -2471,12 +2472,12 @@
         const stored = dumpsters.filter((one) => one.yard_id === building.id);
         const extra = stored.reduce((sum, one) => sum + Math.floor(one.paid / 2), 0);
         const staff = employeesIn(building.id).length;
-        const ending = routes.filter((route) => (plans.get(route.plan_id) || {}).yard_id === building.id).length;
+        const waiting = routes.filter((route) => (plans.get(route.plan_id) || {}).yard_id === building.id).length;
         find('.selling p').textContent = [
           `Sell ${building.name} for ${formatMoney(price)}? ${refundNote(building)}`,
           stored.length ? `Its stored dumpsters and trash cans (${stored.length}) are sold too, for ${formatMoney(extra)}.` : '',
           staff ? `Its ${staff === 1 ? 'employee leaves' : `${staff} employees leave`}.` : '',
-          ending ? `${ending === 1 ? 'The scheduled route' : `The ${ending} scheduled routes`} from here ${ending === 1 ? 'is' : 'are'} deleted.` : '',
+waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled routes`} from here ${waiting === 1 ? 'stays and needs' : 'stay and need'} a truck from another Yard.` : '',
           'You can\'t undo this.'
         ].filter(Boolean).join(' ');
       }
@@ -4452,7 +4453,8 @@
       const item = listRow(ROUTE_SVG, route.name, () => openRoute('route', { route }), 'Edit', () => openRoute('route', { route }));
       item.querySelector('ul').remove();
       const stops = plan.stops.filter((id) => customers.has(id)).length;
-      const truck = !vehicle ? 'needs a truck' : vehicleLabel(vehicle) + (emptySeats(vehicle) ? ' (needs more crew)' : '');
+      const home = vehicle && buildings.get(vehicle.building_id);
+      const truck = !vehicle ? 'needs a truck from any Yard' : vehicleLabel(vehicle) + (home ? ` from ${home.building.name}` : '') + (emptySeats(vehicle) ? ' (needs more crew)' : '');
       const streets = plan.groups.filter((id) => groupNames.has(id)).map((id) => groupNames.get(id));
       const where = !streets.length ? '' : ` from ${streets.slice(0, 3).join(', ')}${streets.length > 3 ? ` and ${streets.length - 3} more` : ''}`;
       item.append(smallLine(`${daysText(route.days)} at ${timeText(route.leaves_at)}. ${stopCount(stops, plan)}${where}, ${truck}.`));
@@ -4466,7 +4468,11 @@
       } else {
         line.append(smallButton(`Approve for ${when}`, false, () => approve(route, true)));
       }
-      line.querySelector('button').disabled = approving;
+      if (!vehicle) line.replaceChildren(smallButton('Assign a truck', false, () => openRoute('route', { route, assign: true })));
+      else line.querySelector('button').disabled = approving;
+      if (vehicle) line.append(smallButton('Change truck', true, () => openRoute('route', { route, assign: true })));
+      // Any truck from any Yard can drive it once, next to its schedule.
+      line.append(smallButton('Send once now', true, () => openRoute('now', { from: route })));
       item.append(line);
       const last = route.last_result;
       if (last) {
@@ -4498,13 +4504,13 @@
     // A reminder on the tab for routes that leave within a day and still need a yes.
     function refreshRouteCount() {
       const soon = serverNow() + 24 * 3600000;
-      const count = routes.filter((route) => !route.approved && Date.parse(route.next_run_at) <= soon).length;
+      const count = routes.filter((route) => !route.approved && findVehicle(route.vehicle_id) && Date.parse(route.next_run_at) <= soon).length;
       const tab = panelTabs.querySelector('[data-tab="routes"]');
       tab.querySelector('.wide').textContent = count ? `Routes (${count})` : 'Routes';
       if (count) tab.dataset.count = count; else delete tab.dataset.count;
       tab.title = count ? `${count} to approve` : '';
       for (const button of routeFilters.children) {
-        const waiting = routes.filter((route) => !route.approved && Date.parse(route.next_run_at) <= soon && (plans.get(route.plan_id) || {}).kind === button.dataset.show).length;
+        const waiting = routes.filter((route) => !route.approved && findVehicle(route.vehicle_id) && Date.parse(route.next_run_at) <= soon && (plans.get(route.plan_id) || {}).kind === button.dataset.show).length;
         button.textContent = (button.dataset.show === 'residential' ? 'Residential (cans)' : 'Commercial (dumpsters)') + (waiting ? `: ${waiting}` : '');
       }
     }
@@ -4793,11 +4799,13 @@
         const streets = plan.groups.filter((id) => groupNames.has(id));
         const fresh = streets.flatMap(groupMembers).filter((id) => !left.includes(id)).slice(0, Math.max(0, MAX_CANS - left.length));
         if (left.length === plan.stops.length && !fresh.length) continue;
-        const [yard, dump] = [buildings.get(plan.yard_id), buildings.get(plan.landfill_id)];
+        const dump = buildings.get(plan.landfill_id);
+        const yard = plan.yard_id ? buildings.get(plan.yard_id) : dump; // Without a truck it has no Yard.
         if (!yard || !dump) continue; // Still loading. The next update tries again.
         mended.add(route.plan_id);
         try {
           const better = await makePlan(yard.building, dump.building, [...left, ...fresh], { kind: plan.kind, groups: streets });
+          better.yard_id = plan.yard_id;
           if (player !== playerId) return;
           const { data, error } = await db.rpc('save_route', { route_id: route.id, route_name: route.name, truck_id: route.vehicle_id, leaves: route.leaves_at, on_days: route.days, plan: better });
           if (player !== playerId) return;
@@ -4819,13 +4827,14 @@
       return [...buildings.values()].map(({ building }) => building).filter(({ type }) => type === 'landfill');
     }
 
-    function openRoute(mode, { route = null, stops = [], kind = 'commercial', truck = null } = {}) {
-      const plan = route && plans.get(route.plan_id);
-      draft = { mode, route, kind: plan ? plan.kind : kind, id: route ? route.id : crypto.randomUUID(), stops: plan ? plan.stops.filter((id) => customers.has(id)) : stops, plan: null, busy: false, asked: false };
+    function openRoute(mode, { route = null, stops = [], kind = 'commercial', truck = null, from = null, assign = false } = {}) {
+      const plan = (route || from) && plans.get((route || from).plan_id);
+      draft = { mode, route, assign, kind: plan ? plan.kind : kind, id: route ? route.id : crypto.randomUUID(), stops: plan ? plan.stops.filter((id) => customers.has(id)) : stops, plan: null, busy: false, asked: false };
       const saved = mode === 'route';
-      document.getElementById('route-title').textContent = !saved ? 'Send a truck now' : route ? 'Edit route' : 'New route';
-      document.getElementById('route-schedule').hidden = !saved;
-      routeDelete.hidden = !route;
+      document.getElementById('route-title').textContent = assign ? `Truck for ${route.name}` : from ? `Send a truck: ${from.name}` : !saved ? 'Send a truck now' : route ? 'Edit route' : 'New route';
+      document.getElementById('route-schedule').hidden = !saved || assign;
+      routeDelete.hidden = !route || assign;
+      for (const part of ['route-count', 'route-stops']) document.getElementById(part).hidden = assign;
       routeName.value = route ? route.name : '';
       routeTime.value = route ? route.leaves_at : '05:00';
       document.querySelectorAll('#route-days input').forEach((box) => { box.checked = !route || route.days.includes(Number(box.value)); });
@@ -4836,7 +4845,10 @@
         .sort((a, b) => Boolean(truckNote(a.id)) - Boolean(truckNote(b.id)));
       routeTruck.replaceChildren(...trucks.map((one) => new Option(
         `${vehicleLabel(one)}, ${buildings.get(one.building_id).building.name}${emptySeats(one) ? ' (needs more crew)' : saved || !truckNote(one.id) ? '' : openTrip(one.id) ? ' (out, can add stops)' : ' (out, goes after)'}`, one.id)));
-      if (route && trucks.some((one) => one.id === route.vehicle_id)) routeTruck.value = route.vehicle_id;
+      // A route can be made first and get its truck later.
+      if (saved) { routeTruck.prepend(new Option('No truck yet', '')); routeTruck.value = ''; }
+      const usual = (route || from || {}).vehicle_id;
+      if (trucks.some((one) => one.id === usual)) routeTruck.value = usual;
       if (truck) routeTruck.value = truck;
       routeDump.replaceChildren(...landfills().map((one) => new Option(`${one.name} (${tons(one.capacity - one.filled)} tons free)`, one.id)));
       if (plan) routeDump.value = plan.landfill_id; else pickNearestDump();
@@ -4925,19 +4937,20 @@
         ? `${draft.stops.length} ${draft.stops.length === 1 ? 'can' : 'cans'} picked. You can pick up to ${MAX_CANS}.` : 'You have no homes with trash cans yet.')
         : people.length
         ? `Stops, in order: ${draft.stops.length} of ${Math.min(people.length, MAX_STOPS)} picked` : 'You have no dumpster customers yet.';
-      document.getElementById('route-tools').hidden = !people.length;
+      document.getElementById('route-tools').hidden = !people.length || draft.assign;
       document.getElementById('route-sort').hidden = cans; // Cans are always put in the best order.
       const vehicle = findVehicle(routeTruck.value);
       const trip = draft.mode === 'now' && vehicle && openTrip(vehicle.id);
       const fresh = trip ? newStops(trip) : draft.stops;
-      routeDump.parentElement.hidden = Boolean(trip); // It keeps the landfill it already has.
+      routeDump.parentElement.hidden = Boolean(trip) || draft.assign; // It keeps the landfill it already has.
       const lbs = fresh.flatMap(dumpstersAt).filter((one) => one.filling_since).reduce((sum, one) => sum + Math.floor(fullness(one) * dumpsterSize(one.size).max_lbs), 0);
-      document.getElementById('route-info').textContent = !vehicle ? (draft.mode === 'now' ? `You need a ${cans ? 'rear' : 'front'} loader with its crew.` : `You need a ${cans ? 'rear' : 'front'} loader first. Buy one in a Yard's vehicle market.`)
+      document.getElementById('route-info').textContent = !vehicle && draft.mode === 'now' ? `You need a ${cans ? 'rear' : 'front'} loader with its crew.`
         : !routeDump.value ? 'You need a landfill first, so the truck has somewhere to unload.'
+        : !vehicle ? `${!fresh.length ? (cans ? 'Pick at least one can or group. ' : 'Pick at least one stop. ') : ''}A ${cans ? 'rear' : 'front'} loader from any Yard can be assigned now or later. The route won't leave without one.`
         : trip ? tripText(trip, vehicle, fresh, lbs)
         : draft.stops.length ? `About ${lbs < 2000 ? tons(lbs) + ' lbs' : tons(lbs / 2000) + (tons(lbs / 2000) === '1' ? ' ton' : ' tons')} there right now. This truck holds ${tons(truckRoom(vehicle) / 2000)} tons, goes to the landfill when it's full, and unloads there before it goes home. Unloading takes ${minutes(STOP_TIMES.landfill)}${cans ? '' : `, and each dumpster takes ${minutes(STOP_TIMES.dumpster)}`}.` + (cans ? ` The best order is worked out for you. ${crewText(vehicle)}` : '') : cans ? 'Pick at least one can or group.' : 'Pick at least one stop.';
-      routeSave.textContent = draft.busy ? (cans ? 'Planning the best route...' : 'Finding the way...') : trip ? 'Add to its trip' : draft.mode === 'now' ? 'Send the truck' : 'Save route';
-      routeSave.disabled = draft.busy || !vehicle || !routeDump.value || !fresh.length;
+      routeSave.textContent = draft.busy ? (cans ? 'Planning the best route...' : 'Finding the way...') : trip ? 'Add to its trip' : draft.mode === 'now' ? 'Send the truck' : draft.assign ? 'Save truck' : 'Save route';
+      routeSave.disabled = draft.busy || (!vehicle && draft.mode === 'now') || !routeDump.value || !fresh.length;
       routeDelete.textContent = draft.asked ? 'Click again to delete this route' : 'Delete route';
       routeDelete.disabled = draft.busy;
       markPicks();
@@ -5044,7 +5057,7 @@
       if (!draft || routeSave.disabled) return;
       const mine = draft;
       const player = playerId;
-      const truck = routeTruck.value;
+      const truck = routeTruck.value || null;
       const days = [...document.querySelectorAll('#route-days input:checked')].map((box) => Number(box.value));
       const name = routeName.value.trim();
       routeMessage.textContent = '';
@@ -5052,7 +5065,8 @@
         routeMessage.textContent = !name ? 'Give the route a name.' : !days.length ? 'Pick at least one day.' : 'Pick a time.';
         return;
       }
-      const [yard, dump] = [draftYard(), buildings.get(routeDump.value).building];
+      const dump = buildings.get(routeDump.value).building;
+      const yard = draftYard(); // Empty until the route has a truck.
       let result;
       const trip = mine.mode === 'now' && openTrip(truck);
       const most = mine.kind === 'residential' ? MAX_CANS : MAX_STOPS;
@@ -5069,11 +5083,12 @@
         const streets = cans ? groups.map((group) => group.id).filter((id) => { const all = groupMembers(id); return all.length && all.every((one) => picked.has(one)); }) : [];
         // The order of cans is worked out here, so only which ones matters.
         const keyOf = (home, to, stops, some) => [home, to, ...(cans ? [...stops].sort() : stops), ...[...some].sort()].join();
-        const key = keyOf(yard.id, dump.id, mine.stops, streets);
+        const key = keyOf(yard ? yard.id : null, dump.id, mine.stops, streets);
         const before = mine.route && plans.get(mine.route.plan_id);
         const same = trip || before && keyOf(before.yard_id, before.landfill_id, before.stops, before.groups) === key;
         if (!same && (!mine.plan || mine.planKey !== key)) {
-          mine.plan = await makePlan(yard, dump, [...mine.stops], { kind: mine.kind, groups: streets });
+          mine.plan = await makePlan(yard || dump, dump, [...mine.stops], { kind: mine.kind, groups: streets });
+          if (!yard) mine.plan.yard_id = null;
           mine.planKey = key;
         }
         if (player !== playerId) return;
