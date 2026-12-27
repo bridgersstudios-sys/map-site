@@ -65,7 +65,8 @@
     #buildings button { padding: 6px 12px; font-size: 14px; }
     #buildings .top { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--soft); }
     #panel-tabs { display: flex; }
-    #panel-tabs button { flex: 1 1 0; padding: 7px 4px; border: 0; border-radius: 0; background: var(--surface); color: var(--accent); font-size: 14px; line-height: 1.2; }
+    #vehicle-stop.sure { background: #c62828; border-color: #c62828; color: #fff; }
+    #panel-tabs button { flex: 1 1 auto; padding: 7px 5px; border: 0; border-radius: 0; background: var(--surface); color: var(--accent); font-size: 14px; line-height: 1.2; }
     #panel-tabs button:hover { background: var(--soft); color: var(--accent-strong); }
     #panel-tabs button[aria-pressed="true"] { background: var(--green); color: #fff; }
     #panel-tabs button:focus-visible { outline-offset: -3px; }
@@ -430,6 +431,7 @@
       #panel-tabs { order: 1; border-top: 1px solid var(--line); }
       #panel-tabs .short { display: block; }
       #panel-tabs button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 56px; padding: 0; background: var(--surface); color: var(--muted); font-size: 12px; }
+      #panel-tabs button { flex: 1 1 0; }
       #panel-tabs button svg { width: 26px; height: 26px; }
       #panel-tabs button[aria-pressed="true"], #panel-tabs button:hover { background: var(--surface); color: var(--accent); }
       #panel-tabs button[aria-pressed="true"]::before { content: ''; position: absolute; top: 0; left: 24%; right: 24%; height: 3px; border-radius: 0 0 3px 3px; background: var(--accent); }
@@ -610,6 +612,8 @@
       <p id="vehicle-ready"></p>
       <div id="vehicle-load"></div>
       <button id="vehicle-more" type="button">Send to more stops</button>
+      <p id="vehicle-stop-note"></p>
+      <button id="vehicle-stop" type="button" class="plain"></button>
       <button id="vehicle-hire" type="button" class="small plain">Hire employees</button>
       <form id="vehicle-rename" hidden>
         <input id="vehicle-new-name" type="text" maxlength="60" aria-label="New vehicle name" required>
@@ -763,6 +767,7 @@
       <button type="button" data-tab="customers" aria-pressed="false"><svg class="phone-only" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M1 6l22-2v2.500L1 8.500zM2 9.500h20L20 18H4zM7 17.200a1.800 1.800 0 1 1 0 3.600a1.800 1.800 0 0 1 0-3.600zM17 17.200a1.800 1.800 0 1 1 0 3.600a1.800 1.800 0 0 1 0-3.600z"/></svg><span class="wide">Dumpster customers</span><span class="short">Dumpsters</span></button>
       <button type="button" data-tab="homes" aria-pressed="false"><svg class="phone-only" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2.500L22 11.500h-3V21h-5v-6h-4v6H5v-9.500H2z"/></svg><span class="wide">Residential customers</span><span class="short">Homes</span></button>
       <button type="button" data-tab="routes" aria-pressed="false"><svg class="phone-only" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" aria-hidden="true"><circle cx="5.500" cy="18.500" r="2.500"/><circle cx="18.500" cy="5.500" r="2.500"/><path d="M8 18.500h7a3.250 3.250 0 0 0 0-6.500H9a3.250 3.250 0 0 1 0-6.500h7"/></svg><span class="wide">Routes</span><span class="short">Routes</span></button>
+      <button type="button" data-tab="tasks" aria-pressed="false"><svg class="phone-only" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l2 2 3-4M3 17l2 2 3-4M12 6.500h9M12 17.500h9"/></svg><span class="wide">Tasks</span><span class="short">Tasks</span></button>
     </div>
     <div id="deliver-note" hidden><span role="status"></span><button id="deliver-cancel" type="button">Cancel</button></div>
     <div id="cans-note" hidden><span role="status"></span><button id="cans-next" type="button">Next</button><button id="cans-cancel" type="button">Cancel</button></div>
@@ -1518,6 +1523,11 @@
     const vehicleImageReset = document.getElementById('vehicle-image-reset');
     const vehicleCrew = document.getElementById('vehicle-crew');
     let openVehicle = null; // The id of the vehicle being shown.
+    let stopping = {}; // The truck that was asked to stop, and whether that's being done.
+    let tasks = []; // Deliveries and pickups without a truck.
+    let waitingHomes = new Map(); // customer id -> the task that brings it something
+    let taskAsked = null; // The task whose Cancel was clicked once.
+    let taskBusy = false;
 
     // Only for showing. The database works out the real amount in private.refund, so change both together.
     // Vehicles and buildings give their full price back in the first 24 hours, and two thirds after that.
@@ -1543,6 +1553,7 @@
 
     function showVehicleDetails(id) {
       openVehicle = id;
+      if (!stopping.busy) stopping = {};
       vehicleMode('view');
       if (vehicleBox.hidden) Object.assign(vehicleSpot, { x: 0, y: 0 });
       vehicleBox.hidden = false;
@@ -1552,6 +1563,7 @@
     }
 
     function closeVehicle() {
+      if (!stopping.busy) stopping = {};
       vehicleBox.hidden = true;
       openVehicle = null;
     }
@@ -1586,6 +1598,7 @@
         text.textContent = `${Math.floor(Math.min(1, part) * 100)}% full, ${tons(lbs / 2000)} of ${tons(kind.tons)} tons`;
         load.replaceChildren(bar, text);
       }
+      refreshStop(vehicle.id);
       const more = document.getElementById('vehicle-more');
       more.hidden = !openTrip(vehicle.id);
       if (!more.hidden) more.textContent = kind.category === 'rear_loader' ? 'Send to more cans' : 'Send to another dumpster';
@@ -2322,7 +2335,7 @@
       requestAnimationFrame(() => {
         ownedWaiting = false;
         if (panelTab !== 'buildings') {
-          if (panelTab === 'customers') drawCustomers(); else if (panelTab === 'homes') drawHomes(); else drawRoutes();
+          if (panelTab === 'customers') drawCustomers(); else if (panelTab === 'homes') drawHomes(); else if (panelTab === 'tasks') drawTasks(); else drawRoutes();
           return;
         }
         for (const button of filterBar.children) {
@@ -3049,17 +3062,21 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       if (run) return runNote(run) + (rest.length ? ` ${rest.length} more ${rest.length === 1 ? 'job' : 'jobs'} after this.` : '');
       const list = truckTrips(vehicleId);
       if (!list.length) return '';
-      const trip = list[0];
-      const now = serverNow();
       const more = list.length > 1 ? ` ${list.length - 1} more ${list.length === 2 ? 'trip' : 'trips'} after this.` : '';
-      if (Date.parse(trip.starts_at) > now) return `Leaves at ${clock(Date.parse(trip.starts_at))}.${more}`;
+      return boxText(list[0]) + more;
+    }
+
+    // What a Container Delivery Truck is doing on one trip.
+    function boxText(trip) {
+      const now = serverNow();
+      if (Date.parse(trip.starts_at) > now) return `Leaves at ${clock(Date.parse(trip.starts_at))}.`;
       if (Date.parse(trip.arrives_at) > now && tripReach(trip) <= now) {
-        return `${trip.kind === 'deliver' ? 'Setting down' : 'Loading'} the dumpster. Done at ${clock(Date.parse(trip.arrives_at))}.${more}`;
+        return `${trip.kind === 'deliver' ? 'Setting down' : 'Loading'} the dumpster. Done at ${clock(Date.parse(trip.arrives_at))}.`;
       }
       if (Date.parse(trip.arrives_at) > now) {
-        return `${trip.kind === 'deliver' ? 'Delivering' : 'Picking up'} a dumpster. Gets there at ${clock(tripReach(trip))}.${more}`;
+        return `${trip.kind === 'deliver' ? 'Delivering' : 'Picking up'} a dumpster. Gets there at ${clock(tripReach(trip))}.`;
       }
-      return `${trip.kind === 'deliver' ? 'Driving back' : 'Bringing a dumpster back'}. In the Yard at ${clock(Date.parse(trip.ends_at))}.${more}`;
+      return `${trip.kind === 'deliver' ? 'Driving back' : 'Bringing a dumpster back'}. In the Yard at ${clock(Date.parse(trip.ends_at))}.`;
     }
 
     // ---- Storage extensions ----
@@ -3229,6 +3246,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       groupNames = new Map(groups.map((group) => [group.id, group.name]));
       piles = null;
       cartTrips = state.cart_trips;
+      tasks = (state.tasks || []).map((task) => ({ ...task, homes: task.homes.filter((id) => state.customers.some((one) => one.id === id)) })).filter((task) => task.homes.length);
+      waitingHomes = new Map(tasks.filter((task) => task.kind === 'deliver').flatMap((task) => task.homes.map((id) => [id, task])));
       for (const id of cartRoads.keys()) if (!cartTrips.some((one) => one.id === id)) cartRoads.delete(id);
       dumpstersReady = true;
       const ids = new Set(state.customers.map((one) => one.id));
@@ -3275,6 +3294,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       refreshShop();
       refreshRoute();
       refreshRouteCount();
+      refreshTaskCount();
       refreshVehicle();
       moveTrucks();
       updateFills();
@@ -3772,6 +3792,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     function customerItem(customer) {
       const item = listRow(DUMPSTER_SVG, customerName(customer), () => goToCustomer(customer.id), 'Details', () => showCustomerDetails(customer.id));
       item.querySelector('ul').append(...dumpstersAt(customer.id).map(dumpsterRow));
+      if (waitingHomes.has(customer.id)) item.querySelector('ul').append(taskLine('A dumpster is waiting for a truck. See the Tasks tab.'));
       return item;
     }
 
@@ -3853,7 +3874,9 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       setPicking(false);
       const buildingsShown = tab === 'buildings';
       routeFilters.hidden = routeButtons.hidden = tab !== 'routes';
-      buildingSearch.hidden = tab === 'routes';
+      buildingSearch.hidden = tab === 'routes' || tab === 'tasks';
+      buildingSearch.parentElement.hidden = tab === 'tasks';
+      taskAsked = null;
       filterBar.hidden = !buildingsShown;
       customerFilters.hidden = tab !== 'customers';
       homeFilters.hidden = document.getElementById('group-cans').hidden = document.getElementById('remove-cans').hidden = tab !== 'homes';
@@ -3968,6 +3991,13 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         }
         return row;
       }));
+      if (waitingHomes.has(customer.id)) {
+        const row = document.createElement('li');
+        const text = document.createElement('span');
+        text.textContent = `A ${dumpsterSize(waitingHomes.get(customer.id).size).name} is waiting for a truck.`;
+        row.append(text, smallButton('Open Tasks', true, () => { closeCustomer(); foldPanel(false); showTab('tasks'); }));
+        document.getElementById('customer-dumpsters').append(row);
+      }
       document.getElementById('customer-empty').disabled = !here.some((one) => one.filling_since);
       const home = customer.kind === 'residential';
       document.getElementById('customer-add').hidden = home;
@@ -4001,7 +4031,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       orderBox.hidden = false;
       if (!retrieving) {
         // Every kind of dumpster in every Yard.
-        const kinds = yards().flatMap(({ building }) => dumpsterSizes.filter((one) => one.yards).map(({ yards: size, name }) => {
+        const kinds = yards().flatMap(({ building }) => dumpsterSizes.filter((one) => one.yards && (!order.only || one.yards === order.only)).map(({ yards: size, name }) => {
           const count = dumpsters.filter((one) => one.yard_id === building.id && one.status === 'yard' && one.size === size).length;
           return count ? [new Option(`${name}, ${building.name} (${count})`, `${size} ${building.id}`)] : [];
         }).flat());
@@ -5416,12 +5446,15 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     function cartNote(vehicleId) {
       const [trip, ...rest] = cartsOf(vehicleId);
       if (!trip) return '';
-      const more = rest.length ? ` ${rest.length} more ${rest.length === 1 ? 'trip' : 'trips'} after this.` : '';
-      if (!trip.leg) return 'About to leave.' + more;
+      return cartText(trip) + (rest.length ? ` ${rest.length} more ${rest.length === 1 ? 'trip' : 'trips'} after this.` : '');
+    }
+
+    function cartText(trip) {
+      if (!trip.leg) return 'About to leave.';
       const count = trip.cans.length;
       const home = `In the Yard at ${clock(cartTime(trip, count + 1))}.`;
-      if (trip.leg > count) return `Driving back. ${home}${more}`;
-      return `${trip.kind === 'deliver' ? 'Delivering' : 'Picking up'} trash cans, stop ${trip.leg} of ${count}. ${home}${more}`;
+      if (trip.leg > count) return `Driving back${(trip.returning || []).length ? ` with ${countCans(trip.returning.length)}` : ''}. ${home}`;
+      return `${trip.kind === 'deliver' ? 'Delivering' : 'Picking up'} trash cans, stop ${trip.leg} of ${count}. ${home}`;
     }
 
     function canNote(can) {
@@ -5454,7 +5487,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       button.addEventListener('click', () => showCustomerDetails(customer.id));
       row.append(button);
       if (can && can.filling_since) row.append(dumpsterBar(can), fillText(can, 'short'));
-      const note = can && canNote(can);
+      const note = can ? canNote(can) : waitingHomes.has(customer.id) ? 'Waiting for a truck' : '';
       if (note) {
         const text = document.createElement('span');
         text.className = 'note';
@@ -5654,9 +5687,9 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     function openCart(details) {
       cart = { ...details, id: crypto.randomUUID(), trip: null, sending: false };
       const count = cart.homes.length;
-      document.getElementById('cart-title').textContent = cart.kind === 'deliver' ? `Deliver ${count} trash ${count === 1 ? 'can' : 'cans'}` : 'Retrieve the trash can';
-      document.getElementById('cart-back').hidden = cart.kind !== 'deliver';
-      document.getElementById('cart-last').hidden = cart.kind === 'deliver';
+      document.getElementById('cart-title').textContent = cart.kind === 'deliver' ? `Deliver ${count} trash ${count === 1 ? 'can' : 'cans'}` : count > 1 ? `Pick up ${count} trash cans` : 'Retrieve the trash can';
+      document.getElementById('cart-back').hidden = cart.kind !== 'deliver' || Boolean(cart.task);
+      document.getElementById('cart-last').hidden = cart.kind === 'deliver' || count > 1;
       cartMessage.textContent = '';
       const trucks = [...vehicles.values()].flatMap((parked) => [...parked.values()])
         .filter((one) => (vehicleType(one.type) || {}).category === 'cart_delivery' && canGo(one) && buildings.has(one.building_id) && (!cart.yard || one.building_id === cart.yard))
@@ -5673,6 +5706,10 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       cart = null;
     }
 
+    function cansStored(yardId) {
+      return dumpsters.filter((one) => one.yard_id === yardId && one.status === 'yard' && !one.size).length;
+    }
+
     async function planCart() {
       const mine = cart;
       mine.trip = null;
@@ -5684,6 +5721,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         mine.info = mine.kind === 'deliver' ? 'This Yard needs a Cart Delivery Truck with a driver.' : 'You need a Cart Delivery Truck with a driver.';
       } else if (mine.homes.some((home) => apart(home, yard) > 160934)) {
         mine.info = `Every home has to be within 100 miles of ${yard.name}.`;
+      } else if (mine.task && mine.kind === 'deliver' && !cansStored(yard.id)) {
+        mine.info = `${yard.name} has no trash cans stored. Buy some first, or pick a truck from another Yard.`;
       } else {
         // Always goes to the closest home that is left.
         const left = [...mine.homes];
@@ -5692,6 +5731,9 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
           left.sort((a, b) => apart(a, from) - apart(b, from));
           order.push(left.shift());
         }
+        // A waiting task can be done in parts, when the Yard doesn't have enough cans.
+        const later = mine.task && mine.kind === 'deliver' ? Math.max(0, order.length - cansStored(yard.id)) : 0;
+        if (later) order.length -= later;
         try {
           const legs = await findLegs([yard, ...order, yard]);
           if (cart !== mine || cartTruck.value !== vehicle.id) return;
@@ -5701,6 +5743,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
           const free = cartsFree(vehicle.id);
           mine.info = (free ? `This truck is out. Around ${clock(free)} it's back at the Yard, ${mine.kind === 'deliver' ? 'loads these cans' : 'leaves again'} and goes. ` : '')
             + `${howLong(total)} for the whole trip. Back around ${clock((free || serverNow()) + total * 1000)}.`;
+          if (later) mine.info = `${yard.name} only has ${countCans(order.length)} stored, so ${countCans(later)} will keep waiting. ${mine.info}`;
           if (alone) mine.info += ` The driver is alone, so each can takes ${minutes(STOP_TIMES.canAlone)}. With a second person it's done on the go.`;
           if (mine.kind === 'retrieve') mine.info += ` If ${yard.name} has no room when it gets back, the can is sold for ${formatMoney(Math.floor(dumpstersAt(mine.homes[0].id)[0].paid / 2))}.`;
         } catch (error) {
@@ -5830,7 +5873,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     // Cans at a home get picked up. Cans that are still on their way are taken off that delivery.
     function removable(homeId) {
-      return dumpstersAt(homeId).some((one) => !one.size && (one.status === 'customer' || one.status === 'to_customer'));
+      return waitingHomes.has(homeId) || dumpstersAt(homeId).some((one) => !one.size && (one.status === 'customer' || one.status === 'to_customer'));
     }
 
     document.getElementById('remove-cans').addEventListener('click', () => {
@@ -5890,7 +5933,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     function refreshRemove() {
       const picked = [...removing.ids].filter(removable);
-      const pickups = picked.filter((id) => canAt(id).status === 'customer').length;
+      const pickups = picked.filter((id) => canAt(id) && canAt(id).status === 'customer').length;
       const cancels = picked.length - pickups;
       const trips = Math.ceil(pickups / CANS_PER_TRIP);
       document.getElementById('remove-title').textContent = `Remove ${picked.length} trash ${picked.length === 1 ? 'can' : 'cans'}?`;
@@ -5967,8 +6010,9 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const player = playerId;
       const truck = findVehicle(removeTruck.value);
       const picked = [...mine.ids].filter(removable);
-      const waiting = picked.map(canAt).filter((can) => can.status === 'to_customer').map((can) => can.id);
-      const pickups = picked.filter((id) => canAt(id).status === 'customer');
+      const waiting = picked.map(canAt).filter((can) => can && can.status === 'to_customer').map((can) => can.id);
+      const given = tasks.filter((task) => task.kind === 'deliver' && !task.size && task.homes.some((id) => mine.ids.has(id))).map((task) => [task.id, task.homes.filter((id) => mine.ids.has(id))]);
+      const pickups = picked.filter((id) => canAt(id) && canAt(id).status === 'customer');
       const chunks = Math.ceil(pickups.length / CANS_PER_TRIP);
       if (pickups.length && cartsOf(truck.id).length + chunks > 20) {
         removeMessage.textContent = 'That truck would have more than 20 trips waiting. Pick fewer cans.';
@@ -5981,6 +6025,12 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const say = () => { step += 1; mine.busy = steps > 1 ? `Working on it, ${step} of ${steps}...` : 'Working on it...'; if (removing === mine) refreshRemove(); };
       removeMessage.textContent = '';
       try {
+        for (const [task, homes] of given) {
+          const { data, error } = await db.rpc('cancel_task', { task_id: task, only_homes: homes });
+          if (player !== playerId) return;
+          if (error) throw error;
+          useDumpsterState(data);
+        }
         for (const trip of deliveries) {
           say();
           if (step > 1) await pause();
@@ -6149,6 +6199,9 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       addressLine.length = 0;
       groups = [];
       cartTrips = [];
+      tasks = [];
+      waitingHomes = new Map();
+      refreshTaskCount();
       cartRoads.clear();
       openGroups.clear();
       shownHomes = 'all';
@@ -6293,6 +6346,226 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         }
         document.getElementById(closers[box.id]).click();
       });
+    }
+
+    // ---- Tasks ----
+
+    // Deliveries and pickups of cans and dumpsters. A trip has a truck. A waiting task has none, because its truck was
+    // stopped or it was taken off its truck. Routes have their own tab.
+    function taskTitle(kind, size, count) {
+      return `${kind === 'deliver' ? 'Deliver' : 'Pick up'} ${size ? `a ${dumpsterSize(size).name}` : `${count} trash ${count === 1 ? 'can' : 'cans'}`}`;
+    }
+
+    function placesText(ids) {
+      const known = ids.filter((id) => customers.has(id));
+      return !known.length ? '' : customerName(customers.get(known[0]).customer) + (known.length > 1 ? ` and ${known.length - 1} more` : '');
+    }
+
+    function refreshTaskCount() {
+      const tab = panelTabs.querySelector('[data-tab="tasks"]');
+      const count = tasks.length;
+      tab.querySelector('.wide').textContent = count ? `Tasks (${count})` : 'Tasks';
+      if (count) tab.dataset.count = count; else delete tab.dataset.count;
+      tab.title = count ? `${count} waiting for a truck` : '';
+    }
+
+    function drawTasks() {
+      const now = serverNow();
+      const items = [
+        ...tasks.map(taskItem),
+        ...cartTrips.map((trip) => {
+          const going = Boolean(trip.leg);
+          const homes = trip.cans.map((id) => (dumpsters.find((one) => one.id === id) || {}).customer_id);
+          const back = going && trip.leg > trip.cans.length;
+          return tripItem({ trip, svg: CAN_SVG, title: back ? 'Going back to the Yard' : taskTitle(trip.kind, 0, trip.cans.length), going, back, text: cartText(trip), places: back ? '' : placesText(homes.slice(going ? trip.leg - 1 : 0)) });
+        }),
+        ...trips.filter((trip) => Date.parse(trip.ends_at) > now).map((trip) => {
+          const box = dumpsters.find((one) => one.id === trip.dumpster_id);
+          const back = Date.parse(trip.arrives_at) <= now;
+          return tripItem({ trip, svg: DUMPSTER_SVG, title: back || !box ? 'Going back to the Yard' : taskTitle(trip.kind, box.size), going: Date.parse(trip.starts_at) <= now, back, text: boxText(trip), places: back ? '' : placesText([trip.customer_id]) });
+        })
+      ];
+      if (!items.length) {
+        const empty = document.createElement('li');
+        empty.className = 'none';
+        empty.textContent = 'Nothing to do right now. Deliveries and pickups of trash cans and dumpsters show up here.';
+        items.push(empty);
+      }
+      ownedList.replaceChildren(...items);
+    }
+
+    function taskLine(text, now) {
+      const line = smallLine(text);
+      if (now) line.classList.add('now');
+      return line;
+    }
+
+    function tripItem({ trip, svg, title, going, back, text, places }) {
+      const truck = findVehicle(trip.vehicle_id);
+      const show = () => showVehicleDetails(trip.vehicle_id);
+      const item = listRow(svg, title, show, 'Truck', show);
+      item.querySelector('ul').remove();
+      item.append(taskLine(going ? text : `Waits until ${truck ? vehicleLabel(truck) : 'its truck'} is back.`, going));
+      item.append(smallLine([truck ? vehicleLabel(truck) : '', places].filter(Boolean).join(', ')));
+      if (back) return item;
+      const line = document.createElement('div');
+      line.className = 'approve';
+      if (going && !stoppable(trip.vehicle_id)) return item;
+      line.append(going ? smallButton('Stop and send back', true, () => { show(); askStop(trip.vehicle_id); })
+        : smallButton('Take off this truck', true, () => changeTask(() => db.rpc('unassign_task', { trip_id: trip.id }))));
+      line.querySelector('button').disabled = taskBusy;
+      item.append(line);
+      return item;
+    }
+
+    function taskItem(task) {
+      const assign = () => assignTask(task);
+      const item = listRow(task.size ? DUMPSTER_SVG : CAN_SVG, taskTitle(task.kind, task.size, task.homes.length), () => goToCustomer(task.homes[0]), 'Show', () => goToCustomer(task.homes[0]));
+      item.querySelector('ul').remove();
+      item.append(taskLine('Waiting for a truck.', true), smallLine(placesText(task.homes)));
+      const line = document.createElement('div');
+      line.className = 'approve';
+      const sure = taskAsked === task.id;
+      line.append(smallButton('Assign a truck', false, assign), smallButton(sure ? 'Click again to cancel it' : 'Cancel task', true, () => {
+        if (!sure) { taskAsked = task.id; refreshOwned(); return; }
+        taskAsked = null;
+        changeTask(() => db.rpc('cancel_task', { task_id: task.id }));
+      }));
+      line.querySelectorAll('button').forEach((button) => { button.disabled = taskBusy; });
+      item.append(line);
+      return item;
+    }
+
+    async function changeTask(send) {
+      const player = playerId;
+      taskBusy = true;
+      showMessage('');
+      refreshOwned();
+      const { data, error } = await send();
+      taskBusy = false;
+      if (player !== playerId) return;
+      if (error) {
+        console.error(error);
+        showMessage(error.message === 'Truck moved on' ? 'That truck just left. You can stop it instead.' : 'That didn\'t work. Try again.');
+        loadDumpsters();
+        refreshOwned();
+        return;
+      }
+      useDumpsterState(data);
+    }
+
+    // Any truck from any Yard can take it. The normal windows for sending a truck do the rest.
+    function assignTask(task) {
+      showMessage('');
+      const people = task.homes.map((id) => ({ ...customers.get(id).customer }));
+      if (!task.size) { openCart({ kind: task.kind, yard: null, homes: people, task }); return; }
+      const [customer] = people;
+      if (task.kind === 'retrieve') {
+        const dumpster = dumpsters.find((one) => one.id === task.box_id);
+        const staying = dumpstersAt(customer.id).filter((one) => one.status !== 'to_yard');
+        if (dumpster) openOrder({ kind: 'retrieve', customer, dumpster, last: staying.length === 1 });
+        return;
+      }
+      if (!dumpsters.some((one) => one.status === 'yard' && one.size === task.size)) {
+        showMessage(`None of your Yards has a ${dumpsterSize(task.size).name} stored. Buy one first.`);
+        return;
+      }
+      openOrder({ kind: 'deliver', customer, only: task.size });
+    }
+
+    // ---- Stopping a truck ----
+
+    const STOP_ALL = false; // Only can trucks, until stopping the other ones is checked in the database too.
+
+    // The job a truck is on right now, if it can still be stopped.
+    function stoppable(vehicleId) {
+      const now = serverNow();
+      const carts = cartsOf(vehicleId).find((trip) => trip.leg);
+      if (carts) return carts.leg <= carts.cans.length ? { carts, id: carts.id, seen: String(carts.leg) } : null;
+      if (!STOP_ALL) return null;
+      const box = truckTrips(vehicleId).find((trip) => Date.parse(trip.starts_at) < now);
+      if (box) return Date.parse(box.arrives_at) > now ? { box, id: box.id, seen: '' } : null;
+      const run = runsOf(vehicleId).find((one) => one.leg);
+      if (!run || !plans.has(run.plan_id) || stopsDone(run)) return null;
+      return { run, id: run.id, seen: `${run.plan_id} ${run.leg} ${run.stop}` };
+    }
+
+    function refreshStop(vehicleId) {
+      const job = stoppable(vehicleId);
+      const button = document.getElementById('vehicle-stop');
+      const note = document.getElementById('vehicle-stop-note');
+      const sure = stopping.id === vehicleId;
+      button.hidden = !job;
+      note.hidden = !job || !sure;
+      if (!job) return;
+      button.disabled = Boolean(stopping.busy);
+      button.classList.toggle('sure', sure);
+      button.textContent = stopping.busy ? 'Finding the way back...' : sure ? 'Click again to stop it' : 'Stop and send back to the Yard';
+      const waiting = job.run ? runsOf(vehicleId).length - 1 : job.carts ? cartsOf(vehicleId).length - 1 : truckTrips(vehicleId).length - 1;
+      note.textContent = job.run
+        ? `${job.run.load_lbs > 0 ? 'It unloads at the landfill first, and then goes home.' : 'It goes straight home.'} The stops it has left are skipped.${waiting ? ` ${waiting === 1 ? 'The other job it has waiting is' : `The ${waiting} other jobs it has waiting are`} cancelled.` : ''}`
+        : `It goes back to its Yard with what's on board. If there's no room there, that gets sold for half price. What it didn't get to${waiting ? `, and the ${waiting} ${waiting === 1 ? 'trip' : 'trips'} it has waiting,` : ''} will wait in the Tasks tab.`;
+    }
+
+    function askStop(vehicleId) {
+      stopping = { id: vehicleId };
+      refreshVehicle();
+    }
+
+    document.getElementById('vehicle-stop').addEventListener('click', async () => {
+      const id = openVehicle;
+      if (stopping.id !== id) { askStop(id); return; }
+      const mine = stopping = { id, busy: true };
+      const player = playerId;
+      vehicleMessage.textContent = '';
+      refreshVehicle();
+      let failed = null;
+      try {
+        // It can reach something while the way back is looked up, so it tries twice.
+        for (let attempt = 0; ; attempt += 1) {
+          const job = stoppable(id);
+          if (!job) break; // It's going home already.
+          const args = await wayBack(id, job);
+          if (player !== playerId) return;
+          const { data, error } = await db.rpc('stop_truck', { truck_id: id, job_id: job.id, seen: job.seen, ...args });
+          if (player !== playerId) return;
+          if (!error) {
+            cartRoads.delete(job.id);
+            roads.delete(job.id);
+            useDumpsterState(data);
+            break;
+          }
+          if (attempt || error.message !== 'Truck moved on') throw error;
+          const fresh = await db.rpc('dumpster_state');
+          if (player !== playerId) return;
+          if (fresh.error) throw fresh.error;
+          useDumpsterState(fresh.data);
+        }
+      } catch (error) {
+        console.error(error);
+        failed = error;
+      }
+      if (stopping === mine) stopping = {};
+      if (failed && openVehicle === id) vehicleMessage.textContent = failed.message === 'Already going home' ? 'It\'s already on its way home.' : 'Could not stop it. Try again in a moment.';
+      refreshVehicle();
+    });
+
+    // The roads home from where the truck is now.
+    async function wayBack(vehicleId, { run, box }) {
+      const marker = truckMarkers.get(vehicleId);
+      if (!marker) throw new Error('No truck on the map yet');
+      const { lat, lng } = L.latLng(marker.drive ? truckSpot(marker.drive, serverNow()).spot : marker.getLatLng());
+      const spot = { lat, lng };
+      const yard = buildings.get(findVehicle(vehicleId).building_id).building;
+      if (run && run.load_lbs > 0) {
+        const landfill = buildings.get(plans.get(run.plan_id).landfill_id).building;
+        const legs = await findLegs(run.leg === 'out' ? [landfill, yard] : [spot, landfill, yard]);
+        return { spot, home: legs[legs.length - 1], dump: legs.length > 1 ? legs[0] : null };
+      }
+      const [home] = await findLegs([spot, yard]);
+      // Container trucks drive back along their road in reverse, so it's saved the other way around.
+      if (box) home.road = packRoad(readRoad(home.road).reverse());
+      return { spot, home };
     }
 
     // ---- Moving the vehicle window ----
@@ -6525,6 +6798,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'trips', filter: 'owner_id=eq.' + id }, dumpstersChanged)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'cart_trips', filter: 'owner_id=eq.' + id }, dumpstersChanged)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'tasks', filter: 'owner_id=eq.' + id }, dumpstersChanged)
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'tasks', filter: 'owner_id=eq.' + id }, dumpstersChanged)
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'cart_trips', filter: 'owner_id=eq.' + id }, dumpstersChanged)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'customer_groups', filter: 'owner_id=eq.' + id }, dumpstersChanged)
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'customer_groups', filter: 'owner_id=eq.' + id }, dumpstersChanged)
