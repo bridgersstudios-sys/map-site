@@ -324,6 +324,9 @@
     #customer li button { margin-top: 8px; padding: 6px 12px; font-size: 14px; }
     #route-buttons { display: flex; flex: 1; gap: 8px; }
     #route-buttons button { flex: 1; }
+    #owned .arrow { flex: none; padding: 6px; background: none; color: var(--accent); }
+    #owned .arrow:hover { background: var(--soft-hover); color: var(--accent-strong); }
+    #owned .arrow svg { display: block; width: 18px; }
     #owned .run { background: var(--soft); }
     #owned .tons.now { color: var(--accent-strong); font-weight: 600; }
     #owned p { margin-block: 2px; }
@@ -2338,6 +2341,8 @@
       });
     }
 
+    const openYards = new Set(); // Yards whose vehicles are shown in the list.
+
     function ownedItem(entry) {
       const item = document.createElement('li');
       item.innerHTML = `<div class="row"><button type="button" class="go">${buildingType(entry.building.type).svg}<span></span></button><button type="button" class="details">Details</button></div><ul></ul>`;
@@ -2363,6 +2368,23 @@
         return item;
       }
       const parked = vehiclesIn(id);
+      const open = openYards.has(id);
+      const arrow = document.createElement('button');
+      arrow.type = 'button';
+      arrow.className = 'arrow';
+      arrow.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${open ? 'M5 15l7-7 7 7' : 'M5 9l7 7 7-7'}"/></svg>`;
+      arrow.title = `${open ? 'Hide' : 'Show'} vehicles (${parked.length})`;
+      arrow.setAttribute('aria-label', `Vehicles at ${name}`);
+      arrow.setAttribute('aria-expanded', String(open));
+      arrow.addEventListener('click', () => {
+        if (openYards.has(id)) openYards.delete(id); else openYards.add(id);
+        refreshOwned();
+      });
+      details.before(arrow);
+      if (!open) {
+        item.querySelector('ul').remove();
+        return item;
+      }
       item.querySelector('ul').append(...parked.map((vehicle) => {
         const row = document.createElement('li');
         // How many of its seats are filled.
