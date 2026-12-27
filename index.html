@@ -100,7 +100,7 @@
     #icons .tabs button { flex: 1; padding: 8px; font-size: 15px; }
     #icons .tabs button[aria-selected="false"] { background: #fff; color: var(--green); }
     #icons .tabs button[aria-selected="false"]:hover { background: var(--green-light); color: var(--green-dark); }
-    #icons #browse-list { max-height: 300px; overflow-y: auto; }
+    #icons #browse-list, #icons #pack-images, #icons #view-units { max-height: min(300px, 45vh); overflow-y: auto; }
     #icons li.pack { padding: 0; }
     #icons li.pack button { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; padding: 10px 12px; border: 0; background: none; color: var(--green); text-align: left; }
     #icons li.pack button:hover { background: var(--green-light); }
@@ -123,12 +123,15 @@
     #icons .small { padding: 6px 12px; font-size: 14px; }
     #icons form { flex-direction: row; gap: 8px; max-width: none; padding: 0; }
     #icons form input { flex: 1; }
-    #market .card { max-width: 420px; }
     #market p { margin: 0; font-size: 14px; }
     #market ul { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
     #market li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 2px solid #cfe3d7; border-radius: 10px; }
     #market li svg { flex: none; width: 72px; color: var(--green); }
     #market li div { flex: 1; min-width: 0; font-weight: 600; }
+    #market .card { max-width: 480px; }
+    #market ul { max-height: 50vh; overflow-y: auto; }
+    #market li.kind { position: sticky; top: 0; z-index: 1; padding: 6px 2px; border: 0; border-radius: 0; background: #fff; color: var(--green-dark); font-weight: 700; }
+    #market li .price { color: var(--green-dark); font-weight: 700; }
     #market li span { display: block; color: #4d6b5a; font-size: 14px; font-weight: 400; }
     .overlay h1 { margin: 0; font-size: 22px; color: var(--green); }
     .overlay label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
@@ -248,7 +251,7 @@
           <input id="pack-name" type="text" maxlength="60" aria-label="Package name" required>
           <button type="submit" class="small">Save name</button>
         </form>
-        <p>Add a PNG for each truck. Side views with a see-through background look best.</p>
+        <p>Add a PNG for any truck. If you skip one, it uses your picture for the same kind of truck. Side views with a see-through background look best.</p>
         <ul id="pack-images"></ul>
         <label class="share"><input id="pack-share" type="checkbox"> Share it, so everyone can see and use it</label>
         <button id="pack-delete" type="button" class="plain"></button>
@@ -270,6 +273,7 @@
         <button id="vehicle-image" type="button" class="small plain">Change image</button>
         <button id="vehicle-image-reset" type="button" class="small plain">Remove image</button>
       </div>
+      <p id="vehicle-about"></p>
       <form id="vehicle-rename" hidden>
         <input id="vehicle-new-name" type="text" maxlength="60" aria-label="New vehicle name" required>
         <button id="vehicle-save" type="submit" class="small">Save</button>
@@ -686,7 +690,7 @@
     };
 
     function truckPicture(type) {
-      return '<svg viewBox="0 0 64 34" fill="currentColor" aria-hidden="true">' + (TRUCK_PARTS[type] || '<path d="M8 6h35v19H8z"/>') +
+      return '<svg viewBox="0 0 64 34" fill="currentColor" aria-hidden="true">' + (TRUCK_PARTS[(vehicleType(type) || {}).category] || '<path d="M8 6h35v19H8z"/>') +
         '<path fill-rule="evenodd" d="M45 10h10l6 8v7H45zM48 13v5h9l-3.700-5z"/>' +
         '<g stroke="#fff" stroke-width="1.500"><circle cx="15" cy="27" r="5"/><circle cx="27" cy="27" r="5"/><circle cx="52" cy="27" r="5"/></g></svg>';
     }
@@ -694,7 +698,7 @@
     // A vehicle's own image comes first, then the icon package in use, then the default drawing.
     function vehiclePicture(vehicle) {
       const pack = account && packInUse();
-      return imagePicture(vehicle.icon_path || (pack && pack.images[vehicle.type])) || truckPicture(vehicle.type);
+      return imagePicture(vehicle.icon_path || (pack && packImage(pack.images, vehicle.type))) || truckPicture(vehicle.type);
     }
 
     function imagePicture(path) {
@@ -706,10 +710,32 @@
     }
 
     let vehicleTypes = [];
+    const VEHICLE_CATEGORIES = [
+      { category: 'rear_loader', name: 'Rear loaders' },
+      { category: 'front_loader', name: 'Front loaders' },
+      { category: 'side_loader', name: 'Side loaders' }
+    ];
+
+    function vehicleType(type) {
+      return vehicleTypes.find((item) => item.type === type);
+    }
+
+    function truckSpecs(item) {
+      return `Holds ${item.tons} tons, ${item.yards} cubic yards`;
+    }
+
+    // A package without a picture for a truck uses the one it has for the same kind, Type 2 first.
+    function packImage(images, type) {
+      if (images[type]) return images[type];
+      const { category } = vehicleType(type) || {};
+      const same = vehicleTypes.filter((item) => item.category === category && images[item.type]);
+      const best = same.find((item) => item.type.endsWith('type_2')) || same[0];
+      return best && images[best.type];
+    }
     const vehicles = new Map(); // building id -> Map of vehicle id -> vehicle
 
     function vehicleName(type) {
-      const known = vehicleTypes.find((item) => item.type === type);
+      const known = vehicleType(type);
       return known ? known.name : 'Vehicle';
     }
 
@@ -796,6 +822,8 @@
       document.getElementById('vehicle-picture').innerHTML = vehiclePicture(vehicle);
       document.getElementById('vehicle-name').textContent = vehicleLabel(vehicle);
       document.getElementById('vehicle-type').textContent = vehicleName(vehicle.type);
+      const kind = vehicleType(vehicle.type);
+      document.getElementById('vehicle-about').textContent = kind ? `${truckSpecs(kind)}. ${kind.description}` : '';
       document.getElementById('vehicle-home').textContent = home ? home.building.name : '';
       vehicleImageReset.hidden = !vehicle.icon_path;
       vehicleSell.textContent = 'Sell for ' + formatMoney(price);
@@ -1024,8 +1052,12 @@
       return button;
     }
 
+    // One picture of each kind of truck.
     function packPictures(images) {
-      return vehicleTypes.map((item) => imagePicture(images[item.type]) || truckPicture(item.type)).join('');
+      return VEHICLE_CATEGORIES.map(({ category }) => {
+        const item = vehicleTypes.find((one) => one.category === category && one.type.endsWith('type_2'));
+        return item ? imagePicture(packImage(images, item.type)) || truckPicture(item.type) : '';
+      }).join('');
     }
 
     function isInUse(id) {
@@ -1071,7 +1103,7 @@
       document.getElementById('view-units').replaceChildren(...vehicleTypes.map((item) => {
         const row = document.createElement('li');
         const name = document.createElement('span');
-        row.innerHTML = imagePicture(viewing.images[item.type]) || truckPicture(item.type);
+        row.innerHTML = imagePicture(packImage(viewing.images, item.type)) || truckPicture(item.type);
         name.textContent = item.name;
         row.append(name);
         return row;
@@ -1111,7 +1143,7 @@
         const row = document.createElement('li');
         const name = document.createElement('span');
         const path = pack.images[item.type];
-        row.innerHTML = imagePicture(path) || truckPicture(item.type);
+        row.innerHTML = imagePicture(packImage(pack.images, item.type)) || truckPicture(item.type);
         name.textContent = item.name;
         row.append(name, smallButton(path ? 'Change' : 'Add PNG', Boolean(path), () => {
           iconsMessage.textContent = '';
@@ -1315,18 +1347,30 @@
       document.getElementById('market-space').textContent = free > 0
         ? `${name} has ${free} empty ${free === 1 ? 'slot' : 'slots'}.`
         : `${name} has no empty slots. Add a slot to buy another vehicle.`;
-      marketList.replaceChildren(...vehicleTypes.map((item) => {
-        const row = document.createElement('li');
-        row.innerHTML = truckPicture(item.type) + '<div></div><button type="button">Buy</button>';
-        const price = document.createElement('span');
-        price.textContent = formatMoney(item.price) + (account && account.money < item.price ? ' (not enough money)' : '');
-        row.querySelector('div').append(item.name, price);
-        const buy = row.querySelector('button');
-        buy.setAttribute('aria-label', 'Buy ' + item.name);
-        buy.disabled = shopping || free < 1 || !account || account.money < item.price;
-        buy.addEventListener('click', () => buyVehicle(item.type));
-        return row;
+      marketList.replaceChildren(...VEHICLE_CATEGORIES.flatMap(({ category, name: title }) => {
+        const heading = document.createElement('li');
+        heading.className = 'kind';
+        heading.textContent = title;
+        return [heading, ...vehicleTypes.filter((item) => item.category === category).map((item) => marketItem(item, free))];
       }));
+    }
+
+    function marketItem(item, free) {
+      const row = document.createElement('li');
+      row.innerHTML = truckPicture(item.type) + '<div></div><button type="button">Buy</button>';
+      const line = (text, className) => {
+        const span = document.createElement('span');
+        span.textContent = text;
+        if (className) span.className = className;
+        return span;
+      };
+      const short = account && account.money < item.price;
+      row.querySelector('div').append(item.name, line(formatMoney(item.price) + (short ? ' (not enough money)' : ''), 'price'), line(truckSpecs(item)), line(item.description));
+      const buy = row.querySelector('button');
+      buy.setAttribute('aria-label', 'Buy ' + item.name);
+      buy.disabled = shopping || free < 1 || !account || short;
+      buy.addEventListener('click', () => buyVehicle(item.type));
+      return row;
     }
 
     async function buyVehicle(type) {
@@ -1361,7 +1405,7 @@
 
     async function loadVehicleTypes() {
       const player = playerId;
-      const { data, error } = await db.from('vehicle_types').select('type, name, price, free_with_yard').order('price');
+      const { data, error } = await db.from('vehicle_types').select('type, category, name, tons, yards, description, price, free_with_yard').order('sort');
       if (player !== playerId) return;
       if (error) {
         console.error(error);
@@ -1369,7 +1413,8 @@
         return;
       }
       vehicleTypes = data;
-      buildings.forEach((entry) => entry.refresh());
+      refreshPictures();
+      refreshMarket();
     }
 
     // ---- Buildings panel ----
