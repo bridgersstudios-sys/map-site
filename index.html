@@ -256,6 +256,8 @@
     .dumpster-icon[data-level="nearly"] { color: #b86e00; }
     .dumpster-icon[data-level="full"] { color: #c62828; }
     .dumpster-icon.can { padding: 1px; border-radius: 5px; }
+    #map .can-pin { cursor: grab; }
+    #map .can-pin:active { cursor: grabbing; }
     .can-pin { display: flex; align-items: center; justify-content: center; border: 2px solid #fff; border-radius: 50%; background: #00703c; color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
     #owned li.dumpster .vehicle { flex: 1 1 0; }
     #owned li.dumpster .vehicle svg { width: 16px; }
@@ -4618,7 +4620,10 @@
       while (addressLine.length) {
         const home = addressLine.shift();
         if (!home.gone) {
-          home.address = await findAddress(home);
+          const { lat, lng } = home;
+          const address = await findAddress(home);
+          // If it was moved in the meantime, it is in line again with its new spot.
+          if (home.lat === lat && home.lng === lng) home.address = address;
           if (cart && cart.homes.includes(home)) refreshCart();
           await new Promise((done) => { setTimeout(done, 1100); });
         }
@@ -4651,8 +4656,8 @@
       const { homes, most } = placingCans;
       homes.forEach((home, i) => { home.pin.getElement().textContent = i + 1; });
       cansNote.querySelector('span').textContent = homes.length >= most
-        ? `All ${most} placed. ${most === CANS_PER_TRIP ? 'That\'s a full truck. ' : ''}Click a number to remove it.`
-        : `Click the map where each can goes. ${homes.length} of ${most} placed.${homes.length ? ' Click a number to remove it.' : ''}`;
+        ? `All ${most} placed. ${most === CANS_PER_TRIP ? 'That\'s a full truck. ' : ''}Drag a number to move it, or click it to remove it.`
+        : `Click the map where each can goes. ${homes.length} of ${most} placed.${homes.length ? ' Drag a number to move it, or click it to remove it.' : ''}`;
       document.getElementById('cans-next').disabled = !homes.length;
     }
 
@@ -4666,12 +4671,18 @@
       const spot = event.latlng.wrap();
       const { homes } = placingCans;
       const home = { id: crypto.randomUUID(), lat: spot.lat, lng: spot.lng, address: null };
-      home.pin = L.marker(spot, { icon: L.divIcon({ className: 'can-pin', iconSize: [24, 24], iconAnchor: [12, 12] }), zIndexOffset: 1000 }).addTo(map);
+      home.pin = L.marker(spot, { icon: L.divIcon({ className: 'can-pin', iconSize: [24, 24], iconAnchor: [12, 12] }), zIndexOffset: 1000, draggable: true }).addTo(map);
       home.pin.on('click', () => {
         if (!placingCans) return;
         dropPins([home]);
         homes.splice(homes.indexOf(home), 1);
         refreshPins();
+      });
+      home.pin.on('dragend', () => {
+        const moved = home.pin.getLatLng().wrap();
+        Object.assign(home, { lat: moved.lat, lng: moved.lng, address: null });
+        if (!addressLine.includes(home)) addressLine.push(home);
+        askAddresses();
       });
       homes.push(home);
       addressLine.push(home);
