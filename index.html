@@ -16,8 +16,8 @@
     button:hover { background: var(--green-dark); border-color: var(--green-dark); }
     button:disabled { opacity: .6; cursor: default; }
     input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #8fd0ab; outline-offset: 1px; }
-    #search button, #login-switch, #settings-cancel, #logout, #market-close, .card .plain { background: #fff; color: var(--green); }
-    #search button:hover, #login-switch:hover, #settings-cancel:hover, #logout:hover, #market-close:hover, .card .plain:hover, .map-toggle:hover { background: var(--green-light); color: var(--green-dark); }
+    #search button, #login-switch, #settings-cancel, #logout, #market-close, .card .plain, #open-references { background: #fff; color: var(--green); }
+    #search button:hover, #login-switch:hover, #settings-cancel:hover, #logout:hover, #market-close:hover, .card .plain:hover, #open-references:hover, .map-toggle:hover { background: var(--green-light); color: var(--green-dark); }
     #map .leaflet-bar a { color: var(--green); }
     #map .leaflet-bar a:hover { background: var(--green-light); }
     #message { margin: 0; padding: 10px; color: #b00020; }
@@ -130,6 +130,13 @@
     #market li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 2px solid #cfe3d7; border-radius: 10px; }
     #market li svg { flex: none; width: 72px; color: var(--green); }
     #market li div { flex: 1; min-width: 0; font-weight: 600; }
+    #references .card { max-width: 460px; }
+    #references p { margin: 0; font-size: 14px; }
+    #references-list { max-height: 55vh; margin: 0; overflow-y: auto; }
+    #references h2 { position: sticky; top: 0; margin: 0; padding: 6px 0; background: #fff; color: var(--green-dark); font-size: 16px; }
+    #references-list > div { padding: 8px 0; border-top: 1px solid #cfe3d7; }
+    #references strong { display: block; font-weight: 600; }
+    #references span { display: block; margin: 2px 0 0; color: #4d6b5a; font-size: 14px; }
     #market .card { max-width: 480px; }
     #market ul { max-height: 50vh; overflow-y: auto; }
     #market li.kind { position: sticky; top: 0; z-index: 1; padding: 6px 2px; border: 0; border-radius: 0; background: #fff; color: var(--green-dark); font-weight: 700; }
@@ -139,7 +146,7 @@
     .overlay label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
     .overlay select { width: 100%; padding: 10px; font: inherit; font-size: 16px; border: 2px solid var(--green); border-radius: 8px; background: #fff; color: inherit; }
     .overlay input { flex: none; }
-    #logout { margin-top: 12px; }
+    #open-references { margin-top: 12px; }
     .form-message { margin: 0; color: #b00020; font-size: 14px; }
     .form-message:empty { display: none; }
     [hidden] { display: none !important; }
@@ -210,6 +217,7 @@
       <p id="settings-message" class="form-message" role="alert"></p>
       <button id="settings-save" type="submit">Save</button>
       <button id="settings-cancel" type="button">Cancel</button>
+      <button id="open-references" type="button" class="plain">References</button>
       <button id="logout" type="button">Log out</button>
     </form>
   </div>
@@ -221,6 +229,15 @@
       <ul id="market-list"></ul>
       <p id="market-message" class="form-message" role="alert"></p>
       <button id="market-close" type="button">Close</button>
+    </div>
+  </div>
+
+  <div id="references" class="overlay" role="dialog" aria-modal="true" aria-labelledby="references-title" hidden>
+    <div class="card">
+      <h1 id="references-title">References</h1>
+      <p>The real trucks each type is modeled on. This game isn't connected to these companies.</p>
+      <div id="references-list"></div>
+      <button id="references-close" type="button" class="plain">Back to settings</button>
     </div>
   </div>
 
@@ -1435,7 +1452,7 @@
 
     async function loadVehicleTypes() {
       const player = playerId;
-      const { data, error } = await db.from('vehicle_types').select('type, category, name, tons, yards, description, price, free_with_yard, max_crew').order('sort');
+      const { data, error } = await db.from('vehicle_types').select('type, category, name, tons, yards, description, price, free_with_yard, max_crew, based_on').order('sort');
       if (player !== playerId) return;
       if (error) {
         console.error(error);
@@ -1833,6 +1850,7 @@
       closeMarket();
       closeIcons();
       closeVehicle();
+      referencesBox.hidden = true;
     });
     map.on('click', (event) => {
       if (!placing) return;
@@ -1922,6 +1940,33 @@
 
     refreshOwned();
 
+    // ---- References ----
+
+    const referencesBox = document.getElementById('references');
+
+    document.getElementById('open-references').addEventListener('click', () => {
+      document.getElementById('references-list').replaceChildren(...VEHICLE_CATEGORIES.flatMap(({ category, name }) => {
+        const heading = document.createElement('h2');
+        heading.textContent = name;
+        return [heading, ...vehicleTypes.filter((item) => item.category === category).map((item) => {
+          const row = document.createElement('div');
+          const type = document.createElement('strong');
+          const basis = document.createElement('span');
+          type.textContent = item.name;
+          basis.textContent = 'Based on the ' + item.based_on;
+          row.append(type, basis);
+          return row;
+        })];
+      }));
+      settingsBox.hidden = true;
+      referencesBox.hidden = false;
+      document.getElementById('references-close').focus();
+    });
+    document.getElementById('references-close').addEventListener('click', () => {
+      referencesBox.hidden = true;
+      settingsBox.hidden = false;
+    });
+
     // ---- Accounts ----
 
     const loginBox = document.getElementById('login');
@@ -1959,6 +2004,7 @@
       closeMarket();
       refreshOwned();
       settingsBox.hidden = true;
+      referencesBox.hidden = true;
       setAccount(null);
       if (liveChannel) {
         db.removeChannel(liveChannel);
