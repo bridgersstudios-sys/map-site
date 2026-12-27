@@ -5889,6 +5889,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         setGrouping(false);
         map.closePopup();
       }
+      // Pins never stay on the map without the bar that sends or cancels them.
+      if (next && placingCans && placingCans !== next) dropPins(placingCans.homes);
       placingCans = next;
       cansNote.hidden = !next;
       refreshPins();
@@ -5906,6 +5908,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     }
 
     function startCans(yardId) {
+      // Pressing Deliver again while placing keeps what was placed.
+      if (placingCans && placingCans.yard === yardId && !placingCans.starter) return;
       const count = dumpsters.filter((one) => one.yard_id === yardId && one.status === 'yard' && !one.size).length;
       setPlacingCans({ yard: yardId, most: Math.min(count, CANS_PER_TRIP), homes: [] });
     }
@@ -6162,6 +6166,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     document.getElementById('cart-cancel').addEventListener('click', closeCart);
     document.getElementById('cart-back').addEventListener('click', () => {
+      if (cart.sending) return; // Its cans are being sent already.
       const { from } = cart;
       cart = null;
       cartBox.hidden = true;
