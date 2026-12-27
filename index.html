@@ -267,6 +267,9 @@
     .can-pile[data-level="nearly"] { color: #a86400; }
     .can-pile[data-level="full"] { color: #c62828; }
     .can-pile[data-picked], .dumpster-icon.can[data-picked] { border-color: #fff !important; background: #00703c; color: #fff !important; }
+    .can-pile[data-taken], .dumpster-icon.can[data-taken] { border-color: #b9bfbc !important; background: #7b8380; color: #d5dad7 !important; opacity: .75; }
+    #map.adding .can-pile[data-picked], #map.adding .dumpster-icon.can[data-picked] { background: #1565e8; box-shadow: 0 0 0 2px #1565e8; }
+    #map.adding .can-pile[data-picked="some"] { background: #6d9ff0; }
     .can-pile[data-picked="some"] { background: #5f9c7d; }
     .can-pin { display: flex; align-items: center; justify-content: center; border: 2px solid #fff; border-radius: 50%; background: #00703c; color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
     #owned li.dumpster .vehicle { flex: 1 1 0; }
@@ -4813,12 +4816,16 @@
     }
 
     function markCans() {
-      const picked = new Set(pickingCans() ? draft.stops : []);
+      // While adding to a group, its cans are colored and cans of other groups are gray.
+      const adding = grouping && grouping.id;
+      const picked = new Set(adding ? groupMembers(adding) : pickingCans() ? draft.stops : []);
+      const taken = (id) => { const { group_id: group } = customers.get(id).customer; return group !== adding && groupNames.has(group); };
       shownCans.forEach((marker, key) => {
         const ids = marker.ids || [key];
         const element = marker.box || marker.getElement();
         const count = ids.filter((id) => picked.has(id)).length;
         if (count) element.dataset.picked = count === ids.length ? 'all' : 'some'; else delete element.dataset.picked;
+        if (adding && ids.every(taken)) element.dataset.taken = ''; else delete element.dataset.taken;
       });
     }
 
@@ -5398,7 +5405,8 @@
       }
       const box = document.getElementById('group-note');
       box.hidden = !on;
-      box.querySelector('span').textContent = note || (on && on.id ? `Drag a box around the cans to add to ${on.name}.` : 'Drag a box on the map around the trash cans to group.');
+      markCans();
+      box.querySelector('span').textContent = note || (on && on.id ? `Drag a box around the cans to add to ${on.name}. Blue ones are in it, and gray ones are in other groups.` : 'Drag a box on the map around the trash cans to group.');
       document.getElementById('group-stop').textContent = on && on.id ? 'Done' : 'Cancel';
       refreshMapMode();
     }
@@ -5550,6 +5558,7 @@
       const waiting = placing || Boolean(delivering) || Boolean(placingCans) || grouping;
       mapElement.classList.toggle('placing', waiting);
       mapElement.classList.toggle('picking', picking);
+      mapElement.classList.toggle('adding', Boolean(grouping && grouping.id));
       buildingsPanel.classList.toggle('placing', waiting || picking);
     }
 
