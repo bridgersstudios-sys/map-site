@@ -260,8 +260,7 @@
     #map .can-pin:active { cursor: grabbing; }
     /* Picking stops for a route needs them, however far out the map is. */
     #map.far:not(.picking) .dumpster-icon { display: none; }
-    /* Looks like a can icon with another one behind it. */
-    .can-pile { width: 24px; height: 24px; padding: 2px; border: 2px solid currentColor; border-radius: 6px; background: #fff; color: #00703c; box-shadow: 3px -3px 0 -1px #fff, 3px -3px 0 1px currentColor, 0 1px 4px 2px rgba(0, 0, 0, .4); }
+    .can-pile { width: 26px; height: 26px; padding: 2px; border: 2px solid currentColor; border-radius: 7px; background: #fff; color: #00703c; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
     .can-pile svg { display: block; width: 100%; height: 100%; }
     .can-pile[data-level="waiting"] { color: #5f6a65; border-style: dashed; }
     .can-pile[data-level="nearly"] { color: #a86400; }
@@ -3080,23 +3079,44 @@
 
     // ---- Trucks on the road ----
 
+    // Where a truck is on the part of the road it is driving. On the way back it goes along the same road in reverse.
+    function truckSpot({ road, back, from, to }, now) {
+      const part = (now - from) / (to - from);
+      return along(road, back ? 1 - part : part);
+    }
+
+    // Between the full updates each second, trucks glide along their road instead of jumping.
+    function glideTrucks() {
+      setTimeout(() => requestAnimationFrame(glideTrucks), 50);
+      if (!truckMarkers.size || map._animatingZoom) return;
+      const now = serverNow();
+      const view = map.getBounds().pad(0.1);
+      truckMarkers.forEach((marker) => {
+        if (now >= marker.drive.to) return; // The next full update knows where it goes from here.
+        const { spot } = truckSpot(marker.drive, now);
+        if (view.contains(spot) || view.contains(marker.getLatLng())) marker.setLatLng(spot);
+      });
+    }
+    glideTrucks();
+
     function moveTrucks() {
       const now = serverNow();
       const out = new Set();
       const drives = trips.map((trip) => {
         const [start, there, end] = [trip.starts_at, trip.arrives_at, trip.ends_at].map(Date.parse);
         const back = now >= there;
-        return { id: trip.vehicle_id, out: now >= start && now < end, road: roads.get(trip.id), back, part: back ? 1 - (now - there) / (end - there) : (now - start) / (there - start) };
+        return { id: trip.vehicle_id, out: now >= start && now < end, road: roads.get(trip.id), back, from: back ? there : start, to: back ? end : there };
       });
       [...runs, ...cartTrips].forEach((run) => {
         if (!run.leg) return;
         const [start, end] = [Date.parse(run.leg_start), Date.parse(run.leg_end)];
-        drives.push({ id: run.vehicle_id, out: true, road: run.cans ? cartRoad(run) : runRoad(run), back: false, part: (now - start) / (end - start) });
+        drives.push({ id: run.vehicle_id, out: true, road: run.cans ? cartRoad(run) : runRoad(run), back: false, from: start, to: end });
       });
-      drives.forEach(({ id, out: driving, road, back, part }) => {
+      drives.forEach((drive) => {
+        const { id, out: driving, road, back } = drive;
         const vehicle = findVehicle(id);
         if (!driving || !road || !road.points.length || !vehicle) return;
-        const { spot, west } = along(road, part);
+        const { spot, west } = truckSpot(drive, now);
         out.add(vehicle.id);
         let marker = truckMarkers.get(vehicle.id);
         if (!marker) {
@@ -3106,7 +3126,8 @@
           marker.on('mouseover focus', () => marker.setTooltipContent(truckLabel(vehicle.id)));
           truckMarkers.set(vehicle.id, marker);
         }
-        marker.setLatLng(spot);
+        marker.drive = drive;
+        if (!map._animatingZoom) marker.setLatLng(spot);
         const element = marker.getElement();
         const picture = vehiclePicture(vehicle);
         if (marker.picture !== picture) element.innerHTML = marker.picture = picture;
@@ -3242,7 +3263,7 @@
       box.className = 'can-pile';
       box.innerHTML = CAN_SVG;
       const label = document.createElement('span');
-      const marker = L.marker(center, { icon: L.divIcon({ className: 'can-pile-spot', html: box, iconSize: [24, 24] }) });
+      const marker = L.marker(center, { icon: L.divIcon({ className: 'can-pile-spot', html: box, iconSize: [26, 26] }) });
       marker.box = box;
       marker.bindTooltip(label, { direction: 'bottom', offset: [0, 12] });
       marker.on('mouseover focus', () => {
