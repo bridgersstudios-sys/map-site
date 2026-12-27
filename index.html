@@ -93,6 +93,8 @@
     #vehicle .home { display: flex; align-items: center; gap: 8px; font-size: 14px; }
     #vehicle .home button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #vehicle-confirm { display: flex; flex-direction: column; gap: 10px; }
+    #vehicle .crew { flex-direction: row; align-items: center; gap: 8px; }
+    #vehicle .crew select { flex: 1; padding: 8px 10px; }
     #vehicle .choice { display: flex; gap: 8px; }
     #vehicle .choice button { flex: 1; }
     #icons .card { max-width: 460px; }
@@ -274,6 +276,8 @@
         <button id="vehicle-image-reset" type="button" class="small plain">Remove image</button>
       </div>
       <p id="vehicle-about"></p>
+      <label id="vehicle-crew-pick" class="crew">Crew <select id="vehicle-crew"></select></label>
+      <p id="vehicle-driver">Crew: 1 driver</p>
       <form id="vehicle-rename" hidden>
         <input id="vehicle-new-name" type="text" maxlength="60" aria-label="New vehicle name" required>
         <button id="vehicle-save" type="submit" class="small">Save</button>
@@ -786,6 +790,7 @@
     const vehicleConfirm = document.getElementById('vehicle-confirm');
     const vehicleYes = document.getElementById('vehicle-yes');
     const vehicleImageReset = document.getElementById('vehicle-image-reset');
+    const vehicleCrew = document.getElementById('vehicle-crew');
     let openVehicle = null; // The id of the vehicle being shown.
 
     // Only for showing. The database works out the real amount in sell_vehicle, so change both together.
@@ -824,6 +829,14 @@
       document.getElementById('vehicle-type').textContent = vehicleName(vehicle.type);
       const kind = vehicleType(vehicle.type);
       document.getElementById('vehicle-about').textContent = kind ? `${truckSpecs(kind)}. ${kind.description}` : '';
+      // Trucks that only ever have a driver show it as text instead of a menu.
+      const maxCrew = kind ? kind.max_crew : 1;
+      document.getElementById('vehicle-crew-pick').hidden = maxCrew < 2;
+      document.getElementById('vehicle-driver').hidden = maxCrew > 1;
+      if (!vehicleCrew.disabled) {
+        vehicleCrew.replaceChildren(...Array.from({ length: maxCrew }, (_, i) => new Option(i ? `${i + 1} people` : '1 person (driver only)', i + 1)));
+        vehicleCrew.value = vehicle.crew || 1;
+      }
       document.getElementById('vehicle-home').textContent = home ? home.building.name : '';
       vehicleImageReset.hidden = !vehicle.icon_path;
       vehicleSell.textContent = 'Sell for ' + formatMoney(price);
@@ -869,6 +882,23 @@
       } catch (error) {
         console.error(error);
         vehicleMessage.textContent = 'Could not remove the image. Try again.';
+      }
+    });
+
+    vehicleCrew.addEventListener('change', async () => {
+      const id = openVehicle;
+      const crew = Number(vehicleCrew.value);
+      vehicleCrew.disabled = true;
+      vehicleMessage.textContent = '';
+      const { data, error } = await db.from('vehicles').update({ crew }).eq('id', id).select('crew');
+      vehicleCrew.disabled = false;
+      const vehicle = findVehicle(id);
+      const saved = !error && data.length > 0;
+      if (saved && vehicle) showVehicle({ ...vehicle, crew: data[0].crew });
+      refreshVehicle(); // Puts the menu back if it could not save.
+      if (!saved) {
+        console.error(error);
+        if (openVehicle === id) vehicleMessage.textContent = 'Could not change the crew. Try again.';
       }
     });
 
@@ -1396,7 +1426,7 @@
       }
       purchase = null;
       if (!(vehicles.get(yard) || new Map()).has(id)) {
-        showVehicle({ id, building_id: yard, type, name: null, paid: vehicleTypes.find((item) => item.type === type).price, created_at: new Date().toISOString() });
+        showVehicle({ id, building_id: yard, type, name: null, crew: 1, paid: vehicleTypes.find((item) => item.type === type).price, created_at: new Date().toISOString() });
       }
       setAccount({ money: data.money });
     }
@@ -1405,7 +1435,7 @@
 
     async function loadVehicleTypes() {
       const player = playerId;
-      const { data, error } = await db.from('vehicle_types').select('type, category, name, tons, yards, description, price, free_with_yard').order('sort');
+      const { data, error } = await db.from('vehicle_types').select('type, category, name, tons, yards, description, price, free_with_yard, max_crew').order('sort');
       if (player !== playerId) return;
       if (error) {
         console.error(error);
@@ -1785,7 +1815,7 @@
         }
         map.closePopup(popup);
         showBuilding({ id, type, name, lat: spot.lat, lng: spot.lng, slots: type === 'yard' ? 1 : 0, capacity: type === 'landfill' ? TONS_PER_UPGRADE : 0, filled: 0 });
-        if (truck) showVehicle({ id: truckId, building_id: id, type: truck, name: null, paid: 0, created_at: new Date().toISOString() });
+        if (truck) showVehicle({ id: truckId, building_id: id, type: truck, name: null, crew: 1, paid: 0, created_at: new Date().toISOString() });
         setAccount({ money: data.money });
       });
 
@@ -1833,7 +1863,7 @@
 
     async function loadVehicles() {
       const before = [...vehicles.values()].flatMap((parked) => [...parked.keys()]);
-      const ids = await loadAll('vehicles', 'id, building_id, type, name, paid, icon_path, created_at', showVehicle);
+      const ids = await loadAll('vehicles', 'id, building_id, type, name, paid, icon_path, crew, created_at', showVehicle);
       // Clears out anything that was sold on another device while this one was disconnected.
       if (ids) before.filter((id) => !ids.has(id)).forEach(removeVehicle);
     }
