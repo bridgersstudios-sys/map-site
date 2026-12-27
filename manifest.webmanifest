@@ -1,0 +1,15 @@
+{
+  "name": "Sanitation Master",
+  "short_name": "Sanitation Master",
+  "description": "Build Yards, buy garbage trucks and keep the trash moving on a real map.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#00703c",
+  "theme_color": "#00703c",
+  "icons": [
+    { "src": "app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

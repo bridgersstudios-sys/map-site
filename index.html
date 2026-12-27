@@ -2,8 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Sanitation Master</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="app/icon-192.png">
+  <link rel="apple-touch-icon" href="app/icon-180.png">
+  <meta name="theme-color" content="#00703c">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Sanitation Master">
   <script>
     // Before anything is drawn, so a dark page never flashes white first.
     try { if (localStorage.getItem('map-site.dark-ui') === 'yes') document.documentElement.classList.add('dark-ui'); } catch (error) { console.error(error); }
@@ -89,11 +97,6 @@
     #owned .status { flex: none; min-width: 26px; padding: 1px 6px; border-radius: 6px; background: var(--chip); color: var(--chip-text); font-size: 12px; font-weight: 700; text-align: center; }
     #owned .status.ready { background: var(--green); color: #fff; }
     #owned .none { color: var(--muted); font-size: 14px; }
-    /* Small screens have no room for the panel next to a popup, or while picking a spot. */
-    @media (max-width: 760px) {
-      #buildings.popup-open, .popup-open .leaflet-control-container .leaflet-top { display: none; }
-      #buildings.placing #filters, #buildings.placing #customer-filters, #buildings.placing #route-filters, #buildings.placing #home-filters, #buildings.placing #owned { display: none; }
-    }
     @media (max-width: 480px) { #icons li.pack .names { flex-basis: 100% !important; } }
     @media (max-height: 620px) { #owned { height: 110px; } }
     .building-icon { padding: 5px; border: 2px solid #fff; border-radius: 8px; background: var(--green); color: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .5); }
@@ -106,12 +109,6 @@
     #money { align-self: center; margin-left: auto; padding: 0 6px; color: #fff; font-weight: 700; white-space: nowrap; }
     #open-settings { width: 44px; padding: 8px; }
     #open-settings svg { display: block; width: 100%; height: 100%; }
-    @media (max-width: 700px) {
-      #search { flex-wrap: wrap; }
-      #address { flex: 1 1 60%; }
-      #money { margin-left: 0; margin-right: auto; }
-      #search #open-icons { padding: 8px 12px; font-size: 14px; }
-    }
     .overlay { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 45, 24, .65); }
     .overlay form, .overlay .card { flex-direction: column; gap: 12px; width: 100%; max-width: 340px; padding: 24px; border-radius: 12px; background: var(--surface); }
     .overlay .card { display: flex; max-height: 100%; overflow-y: auto; }
@@ -346,6 +343,77 @@
     .name-form p { margin: 0; font-size: 14px; }
     .name-form .error { color: var(--danger); }
     .name-form .error:empty { display: none; }
+    .phone-only, #sheet-handle, #open-search, #panel-tabs .short { display: none; }
+    #get-app-help { margin: 0; font-size: 14px; }
+    /* Phones, in the browser or as the app. The map fills the screen, and everything else floats on it.
+       Keep this the same as PHONE in the script. */
+    @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+      :root { --top: env(safe-area-inset-top, 0px); --bottom: env(safe-area-inset-bottom, 0px); }
+      body { overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+      /* Behind the clock and battery in the app. */
+      body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; z-index: 3000; height: var(--top); background: var(--green); }
+      .phone-only { display: block; }
+      .wide-only, #panel-tabs .wide, #game-name { display: none; }
+
+      #search { position: fixed; top: var(--top); left: 0; right: 0; z-index: 1000; flex-wrap: nowrap; gap: 8px; padding: 8px 10px; background: none; pointer-events: none; }
+      #search > * { pointer-events: auto; }
+      #search #money { order: -1; margin: 0 auto 0 0; padding: 8px 14px; border-radius: 999px; background: var(--green); font-size: 15px; box-shadow: 0 1px 5px rgba(0, 0, 0, .4); }
+      #search #open-search, #search #open-icons, #search #open-settings { display: block; flex: none; width: 44px; height: 44px; padding: 9px; box-shadow: 0 1px 5px rgba(0, 0, 0, .4); }
+      #search #open-search svg, #search #open-icons svg { display: block; width: 100%; height: 100%; }
+      #search #address, #search #go { display: none; }
+      #search.finding #address { display: block; flex: 1; height: 44px; box-shadow: 0 1px 5px rgba(0, 0, 0, .4); }
+      #search.finding #go { display: block; height: 44px; padding: 0 14px; box-shadow: 0 1px 5px rgba(0, 0, 0, .4); }
+      #search.finding #open-search { order: 1; }
+      #search.finding #money, #search.finding #open-icons, #search.finding #open-settings { display: none; }
+      #message { position: fixed; top: calc(var(--top) + 60px); left: 10px; right: 10px; z-index: 1500; padding: 12px 14px; border: 2px solid var(--danger); border-radius: 12px; background: var(--surface); font-size: 14px; box-shadow: 0 2px 10px rgba(0, 0, 0, .4); }
+
+      #map .leaflet-top { top: calc(var(--top) + 52px); }
+      #map .leaflet-control-zoom { display: none; }
+      #map.placing { touch-action: none; }
+      #map .leaflet-popup-close-button { width: 40px; height: 40px; font-size: 24px; line-height: 40px; }
+      #map .leaflet-bottom { bottom: calc(var(--bottom) + 57px); }
+      #map .leaflet-control-attribution { font-size: 10px; }
+
+      #buildings { left: 0; right: 0; bottom: 0; width: auto; max-width: none; padding-bottom: var(--bottom); border: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -2px 10px rgba(0, 0, 0, .3); }
+      #buildings.folded { border-radius: 0; }
+      #buildings.folded #sheet-handle, #buildings.folded .top, #buildings.folded #owned, #buildings.folded [id$="filters"],
+      #buildings.placing #sheet-handle, #buildings.placing .top, #buildings.placing #owned, #buildings.placing [id$="filters"] { display: none; }
+      #buildings #sheet-handle { display: block; flex: none; width: 100%; height: 26px; padding: 0; border: 0; border-radius: 0; background: var(--soft); touch-action: none; }
+      #sheet-handle::before { content: ''; display: block; width: 44px; height: 5px; margin: auto; border-radius: 999px; background: var(--dash); }
+      #buildings .top { padding: 2px 12px 10px; }
+      #buildings .top button { padding: 9px 14px; }
+      #buildings .top input { padding: 8px 10px; font-size: 16px; }
+      #buildings .details, #buildings .small { min-height: 38px; }
+      #buildings .vehicle { min-height: 34px; }
+      #buildings [id$="filters"] { flex-wrap: nowrap; overflow-x: auto; }
+      #buildings [id$="filters"] button { flex: none; padding: 7px 14px; }
+      #owned { height: 32vh; height: 32dvh; }
+      #buildings.tall #owned { height: 62vh; height: calc(100dvh - var(--top) - var(--bottom) - 250px); }
+
+      /* The tabs become a bar along the bottom. */
+      #panel-tabs { order: 1; border-top: 1px solid var(--line); }
+      #panel-tabs .short { display: block; }
+      #panel-tabs button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 56px; padding: 0; background: var(--surface); color: var(--muted); font-size: 12px; }
+      #panel-tabs button svg { width: 26px; height: 26px; }
+      #panel-tabs button[aria-pressed="true"], #panel-tabs button:hover { background: var(--surface); color: var(--accent); }
+      #panel-tabs button[aria-pressed="true"]::before { content: ''; position: absolute; top: 0; left: 24%; right: 24%; height: 3px; border-radius: 0 0 3px 3px; background: var(--accent); }
+      .folded #panel-tabs button[aria-pressed="true"] { color: var(--muted); }
+      .folded #panel-tabs button[aria-pressed="true"]::before { display: none; }
+      #panel-tabs button[data-count]::after { content: attr(data-count); position: absolute; top: 5px; left: calc(50% + 6px); min-width: 18px; padding: 1px 4px; border-radius: 999px; background: #c62828; color: #fff; font-size: 11px; font-weight: 700; }
+
+      /* Boxes slide up from the bottom and use the full width. */
+      .overlay { align-items: flex-end; padding: 0; }
+      .overlay > form, .overlay > .card { max-width: none !important; max-height: calc(100vh - 50px); max-height: calc(100dvh - var(--top) - 40px); overflow-y: auto; overscroll-behavior: contain; padding: 20px 16px calc(var(--bottom) + 16px); border-radius: 16px 16px 0 0; animation: slide-up .2s ease-out; }
+      #login { align-items: center; padding: 16px; }
+      #login > form { padding: 24px 20px; border-radius: 16px; }
+    }
+    @media (max-height: 500px) and (pointer: coarse) {
+      #owned, #buildings.tall #owned { height: 26dvh; }
+      #panel-tabs button { height: 44px; flex-direction: row; gap: 6px; }
+      #map .leaflet-bottom { bottom: calc(var(--bottom) + 45px); }
+    }
+    @keyframes slide-up { from { transform: translateY(60px); opacity: .4; } }
+    @media (prefers-reduced-motion: reduce) { .overlay > form, .overlay > .card { animation: none !important; } }
   </style>
 </head>
 <body>
@@ -353,8 +421,9 @@
     <strong id="game-name">Sanitation Master</strong>
     <input id="address" type="text" placeholder="Enter an address" aria-label="Address" required>
     <button id="go" type="submit">Search</button>
+    <button id="open-search" type="button"></button>
     <span id="money" hidden></span>
-    <button id="open-icons" type="button" hidden>Icon packages</button>
+    <button id="open-icons" type="button" aria-label="Icon packages" hidden><span class="wide-only">Icon packages</span><svg class="phone-only" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 4h18v16H3zM5.300 6.300v9.200l4.200-4.700 3.700 4 2.300-2.300 3.200 3.300V6.300zM15.500 8a1.700 1.700 0 1 1 0 3.400a1.700 1.700 0 0 1 0-3.400z"/></svg></button>
     <button id="open-settings" type="button" aria-label="Settings" title="Settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
   </form>
   <p id="message" role="status"></p>
@@ -381,6 +450,8 @@
       <label>Currency <select id="currency"></select></label>
       <label id="dark-ui-row"><input id="dark-ui" type="checkbox"> Dark mode for menus and buttons</label>
       <p id="settings-message" class="form-message" role="alert"></p>
+      <button id="get-app" type="button" hidden>Get the app</button>
+      <p id="get-app-help" role="status" hidden></p>
       <button id="open-references" type="button" class="plain">References</button>
       <button id="logout" type="button">Log out</button>
       <button id="settings-close" type="button">Close</button>
@@ -623,11 +694,12 @@
   </div>
 
   <section id="buildings" aria-label="Your buildings, customers and routes" hidden>
+    <button id="sheet-handle" type="button" aria-label="Put the list away"></button>
     <div id="panel-tabs">
-      <button type="button" data-tab="buildings" aria-pressed="true">Buildings</button>
-      <button type="button" data-tab="customers" aria-pressed="false">Dumpster customers</button>
-      <button type="button" data-tab="homes" aria-pressed="false">Residential customers</button>
-      <button type="button" data-tab="routes" aria-pressed="false">Routes</button>
+      <button type="button" data-tab="buildings" aria-pressed="true"><svg class="phone-only" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M4 2h16v20h-6v-5h-4v5H4V2zm3 3v3h3V5H7zm7 0v3h3V5h-3zM7 11v3h3v-3H7zm7 0v3h3v-3h-3z"/></svg><span class="wide">Buildings</span><span class="short">Buildings</span></button>
+      <button type="button" data-tab="customers" aria-pressed="false"><svg class="phone-only" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M1 6l22-2v2.500L1 8.500zM2 9.500h20L20 18H4zM7 17.200a1.800 1.800 0 1 1 0 3.600a1.800 1.800 0 0 1 0-3.600zM17 17.200a1.800 1.800 0 1 1 0 3.600a1.800 1.800 0 0 1 0-3.600z"/></svg><span class="wide">Dumpster customers</span><span class="short">Dumpsters</span></button>
+      <button type="button" data-tab="homes" aria-pressed="false"><svg class="phone-only" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2.500L22 11.500h-3V21h-5v-6h-4v6H5v-9.500H2z"/></svg><span class="wide">Residential customers</span><span class="short">Homes</span></button>
+      <button type="button" data-tab="routes" aria-pressed="false"><svg class="phone-only" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" aria-hidden="true"><circle cx="5.500" cy="18.500" r="2.500"/><circle cx="18.500" cy="5.500" r="2.500"/><path d="M8 18.500h7a3.250 3.250 0 0 0 0-6.500H9a3.250 3.250 0 0 1 0-6.500h7"/></svg><span class="wide">Routes</span><span class="short">Routes</span></button>
     </div>
     <div id="deliver-note" hidden><span role="status"></span><button id="deliver-cancel" type="button">Cancel</button></div>
     <div id="cans-note" hidden><span role="status"></span><button id="cans-next" type="button">Next</button><button id="cans-cancel" type="button">Cancel</button></div>
@@ -668,6 +740,9 @@
     const input = document.getElementById('address');
     const button = document.getElementById('go');
     const message = document.getElementById('message');
+
+    // The phone layout. Keep this the same as the media query in the styles.
+    const PHONE = matchMedia('(max-width: 760px), (max-height: 500px) and (pointer: coarse)');
 
     const map = L.map('map').setView([39.5, -98.35], 4);
 
@@ -1155,6 +1230,7 @@
     }
 
     function goToBuilding(entry) {
+      foldPanel(true);
       map.closePopup();
       map.setView(entry.marker.getLatLng(), 17);
     }
@@ -2061,8 +2137,8 @@
 
     // On wide screens, popups open to the right of the panel instead of under it.
     function besidePanel() {
-      const wide = window.innerWidth > 760;
-      return { autoPanPaddingTopLeft: wide ? [432, 10] : [10, 10], autoPanPaddingBottomRight: wide ? [64, 10] : [10, 10] };
+      const wide = !PHONE.matches;
+      return { autoPanPaddingTopLeft: wide ? [432, 10] : [10, 110], autoPanPaddingBottomRight: wide ? [64, 10] : [10, 100] };
     }
     window.addEventListener('resize', () => {
       buildings.forEach((entry) => Object.assign(entry.marker.getPopup().options, besidePanel()));
@@ -3023,6 +3099,7 @@
     }
 
     function goToCustomer(id) {
+      foldPanel(true);
       map.closePopup();
       map.setView(customers.get(id).marker.getLatLng(), 17);
     }
@@ -3158,7 +3235,12 @@
 
     panelTabs.addEventListener('click', (event) => {
       const button = event.target.closest('button');
-      if (button) showTab(button.dataset.tab);
+      if (!button) return;
+      // On phones, the tab that is already open puts the list away.
+      const { tab } = button.dataset;
+      const away = PHONE.matches && tab === panelTab && !buildingsPanel.classList.contains('folded') && !buildingsPanel.classList.contains('placing');
+      showTab(tab);
+      foldPanel(away);
     });
     function showTab(tab) {
       panelTab = tab;
@@ -3896,7 +3978,9 @@
       const route = routes.find((one) => one.id === run.route_id);
       const item = listRow('', route ? route.name : vehicleLabel(vehicle), () => {
         const marker = truckMarkers.get(vehicle.id);
-        if (marker) map.setView(marker.getLatLng(), Math.max(map.getZoom(), 14));
+        if (!marker) return;
+        foldPanel(true);
+        map.setView(marker.getLatLng(), Math.max(map.getZoom(), 14));
       }, 'Truck', () => showVehicleDetails(vehicle.id));
       item.querySelector('.go').insertAdjacentHTML('afterbegin', vehiclePicture(vehicle));
       item.querySelector('ul').remove();
@@ -3968,7 +4052,8 @@
       const soon = serverNow() + 24 * 3600000;
       const count = routes.filter((route) => !route.approved && Date.parse(route.next_run_at) <= soon).length;
       const tab = panelTabs.querySelector('[data-tab="routes"]');
-      tab.textContent = count ? `Routes (${count})` : 'Routes';
+      tab.querySelector('.wide').textContent = count ? `Routes (${count})` : 'Routes';
+      if (count) tab.dataset.count = count; else delete tab.dataset.count;
       tab.title = count ? `${count} to approve` : '';
     }
 
@@ -4966,6 +5051,76 @@
       settingsBox.hidden = false;
     });
 
+    // ---- Phones ----
+
+    // Folds the list away, leaving only the tabs, so the map has the whole screen. On computers it has no effect.
+    const sheetHandle = document.getElementById('sheet-handle');
+    function foldPanel(fold) {
+      buildingsPanel.classList.toggle('folded', fold);
+      if (fold) buildingsPanel.classList.remove('tall');
+    }
+    foldPanel(true);
+    map.on('click dragstart popupopen', () => foldPanel(true));
+
+    // Drag the handle up for a taller list and down to put it away. A tap also puts it away.
+    let dragFrom = null;
+    sheetHandle.addEventListener('pointerdown', (event) => {
+      dragFrom = event.clientY;
+      sheetHandle.setPointerCapture(event.pointerId);
+    });
+    sheetHandle.addEventListener('pointerup', (event) => {
+      if (dragFrom === null) return;
+      const moved = event.clientY - dragFrom;
+      dragFrom = null;
+      if (moved < -20) buildingsPanel.classList.add('tall');
+      else if (moved > 20 && buildingsPanel.classList.contains('tall')) buildingsPanel.classList.remove('tall');
+      else foldPanel(true);
+    });
+    sheetHandle.addEventListener('pointercancel', () => { dragFrom = null; });
+    sheetHandle.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') foldPanel(true);
+    });
+
+    const searchToggle = document.getElementById('open-search');
+    function setFinding(on) {
+      form.classList.toggle('finding', on);
+      searchToggle.setAttribute('aria-expanded', String(on));
+      searchToggle.setAttribute('aria-label', on ? 'Close search' : 'Find an address');
+      searchToggle.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" aria-hidden="true"><path d="${on ? 'M6 6l12 12M18 6L6 18' : 'M15.500 15.500L21 21M17 10.500a6.500 6.500 0 1 1-13 0a6.500 6.500 0 0 1 13 0z'}"/></svg>`;
+      if (on) input.focus();
+    }
+    setFinding(false);
+    searchToggle.addEventListener('click', () => setFinding(!form.classList.contains('finding')));
+    message.addEventListener('click', () => { if (PHONE.matches) showMessage(''); });
+
+    // ---- Installing the app ----
+
+    const getApp = document.getElementById('get-app');
+    const getAppHelp = document.getElementById('get-app-help');
+    const isApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    let installPrompt = null; // Only some browsers can ask to install by themselves.
+    window.addEventListener('beforeinstallprompt', (event) => {
+      event.preventDefault();
+      installPrompt = event;
+    });
+    window.addEventListener('appinstalled', () => { getApp.hidden = getAppHelp.hidden = true; });
+    settingsButton.addEventListener('click', () => {
+      getApp.hidden = isApp || !PHONE.matches;
+      getAppHelp.hidden = true;
+    });
+    getApp.addEventListener('click', async () => {
+      if (installPrompt) {
+        installPrompt.prompt();
+        await installPrompt.userChoice;
+        installPrompt = null;
+        return;
+      }
+      const apple = /iPhone|iPad|iPod/.test(navigator.userAgent);
+      getAppHelp.textContent = apple ? 'Open this page in Safari, tap the Share button (the square with an arrow), then tap Add to Home Screen.'
+        : 'Open your browser\'s menu (the three dots), then tap Install app or Add to Home screen.';
+      getAppHelp.hidden = false;
+    });
+
     // ---- Accounts ----
 
     const loginBox = document.getElementById('login');
@@ -5144,6 +5299,8 @@
 
         const spot = [Number(results[0].lat), Number(results[0].lon)];
         map.setView(spot, 17);
+        setFinding(false);
+        input.blur();
       } catch (error) {
         console.error(error);
         showMessage('Search is not working right now. Try again in a moment.');
