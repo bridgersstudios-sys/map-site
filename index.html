@@ -246,7 +246,7 @@
   <div id="references" class="overlay" role="dialog" aria-modal="true" aria-labelledby="references-title" hidden>
     <div class="card">
       <h1 id="references-title">References</h1>
-      <p>The real trucks each type is modeled on. Point at "See photo" to see one. This game isn't connected to these companies.</p>
+      <p>The real trucks each type is modeled on. Point at "See photo" to see one like it. This game isn't connected to these companies.</p>
       <div id="references-list"></div>
       <details>
         <summary>Photo credits</summary>
@@ -1960,19 +1960,14 @@
     // ---- Truck pictures ----
 
     // Pointing at, tabbing to or tapping one of these buttons shows the truck. Moving away hides it.
-    // Real photos from Wikimedia Commons. Their licenses require these credits, so keep them with the photos.
+    // Real photos from Wikimedia Commons of a truck like each type, not always the exact one. Their licenses require these credits, so keep them with the photos.
     const TRUCK_PHOTOS = {
       rl_type_1: { by: 'Famartin', license: 'CC BY-SA 4.0', file: '2023-07-20_13_50_10_Garbage_truck_along_Mountain_View_Road_in_the_Mountainview_section_of_Ewing_Township,_Mercer_County,_New_Jersey.jpg' },
-      rl_type_2: { by: 'Jason Lawrence', license: 'CC BY 2.0', file: 'Mack_TerraPro.jpg' },
-      rl_type_3: { by: 'Greg Goebel', license: 'CC BY-SA 2.0', file: 'Mack_MidLiner_trash_truck_of_Fort_Hays_State_University.jpg' },
-      rl_type_4: { by: 'CmdrDan', license: 'CC BY-SA 4.0', file: 'Bethesda,_Maryland_Urban_Partnership_solid_waste_truck.jpg' },
-      fl_type_1: { by: 'Frank Deanrdo', license: 'CC BY 2.0', file: 'Mack_MR_Series.jpg' },
+      rl_type_2: { by: 'CmdrDan', license: 'CC BY-SA 4.0', file: 'Bethesda,_Maryland_Urban_Partnership_solid_waste_truck.jpg' },
+      fl_type_1: { by: 'Dwight Burdette', license: 'CC BY-SA 4.0', file: 'Mcneilus_Front_Loader_Refuse_Collection_Truck.jpg' },
       fl_type_2: { by: 'Trimetwes fan1003', license: 'CC BY-SA 4.0', file: 'Garbarino_Peterbilt_520.png' },
-      fl_type_3: { by: 'EarlRShumaker', license: 'CC BY 2.0', file: 'Mack_TerraPro_LE.jpg' },
-      fl_carry_can: { by: 'mark6mauno', license: 'CC BY 2.0', file: 'Peterbilt_Refuse_Truck_(14222837655).jpg' },
-      sl_type_1: { by: 'carol', license: 'CC BY-SA 3.0', file: 'Mountain_View_Waste_Collection_1.jpg' },
-      sl_type_2: { by: 'Greg Goebel', license: 'CC BY-SA 2.0', file: 'Mack_trash_hauler_truck.jpg' },
-      sl_type_3: { by: 'XtraJovial', license: 'CC BY 4.0', file: 'EDCO-1395.jpg' }
+      sl_type_1: { by: 'Bdonjc', license: 'CC BY-SA 4.0', file: 'LA-City-Sanitation-trash-truck-1.jpg' },
+      sl_type_2: { by: 'carol', license: 'CC BY-SA 3.0', file: 'Mountain_View_Waste_Collection_1.jpg' }
     };
 
     const truckPopup = document.getElementById('truck-popup');
@@ -1983,7 +1978,7 @@
       button.className = className;
       button.textContent = text;
       button.dataset.truck = item.type;
-      button.setAttribute('aria-label', `See the ${item.name}: ${item.based_on}`);
+      button.setAttribute('aria-label', `See a truck like the ${item.name}: ${item.based_on}`);
       return button;
     }
 
@@ -1998,7 +1993,7 @@
       const credit = document.createElement('small');
       const photo = TRUCK_PHOTOS[item.type];
       if (!photo) { truckPopup.hidden = true; return; }
-      credit.textContent = `Photo: ${photo.by}, ${photo.license}`;
+      credit.textContent = `Similar truck. Photo: ${photo.by}, ${photo.license}`;
       picture.src = `reference/${item.type}.jpg`;
       picture.alt = '';
       name.textContent = item.name;
@@ -2013,6 +2008,8 @@
 
     for (const name of ['mouseover', 'focusin', 'click']) document.addEventListener(name, showTruck);
     document.addEventListener('scroll', () => { truckPopup.hidden = true; }, true);
+    // Scrolling hides the photo. Moving the mouse on the same button brings it back.
+    document.addEventListener('mousemove', (event) => { if (truckPopup.hidden) showTruck(event); });
     document.addEventListener('keydown', (event) => { if (event.key === 'Escape') truckPopup.hidden = true; }, true);
     document.documentElement.addEventListener('mouseleave', () => { truckPopup.hidden = true; });
 
