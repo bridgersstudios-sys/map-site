@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Map</title>
+  <title>Sanitation Master</title>
   <script>
     // Before anything is drawn, so a dark page never flashes white first.
     try { if (localStorage.getItem('map-site.dark-ui') === 'yes') document.documentElement.classList.add('dark-ui'); } catch (error) { console.error(error); }
@@ -100,6 +100,9 @@
     .building-icon svg { display: block; width: 100%; height: 100%; }
     #search button { flex: none; }
     #address { flex: 0 1 280px; }
+    #game-name { align-self: center; padding: 0 8px 0 4px; color: #fff; font-size: 19px; white-space: nowrap; }
+    @media (max-width: 900px) { #game-name { display: none; } }
+    .game-name { margin: 0; color: var(--accent); font-size: 26px; font-weight: 800; text-align: center; }
     #money { align-self: center; margin-left: auto; padding: 0 6px; color: #fff; font-weight: 700; white-space: nowrap; }
     #open-settings { width: 44px; padding: 8px; }
     #open-settings svg { display: block; width: 100%; height: 100%; }
@@ -263,6 +266,13 @@
     #owned li.dumpster .vehicle ~ .fill-bar { flex: 0 0 70px; }
     #owned .group { background: var(--soft); }
     #group-cans { flex: none; }
+    #place-row { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+    #place-row span { flex: 1; overflow-wrap: anywhere; }
+    #place-row button, #place-edit button { padding: 6px 12px; font-size: 14px; }
+    #place-edit { display: flex; flex-direction: column; gap: 8px; }
+    #place-edit select { min-width: 0; }
+    #place-edit .choice { display: flex; gap: 8px; }
+    #place-edit .choice button { flex: 1; }
     #customer label, #cart-box label, #group-box label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 600; }
     #cart-box .card { max-width: 440px; }
     #cart-box select, #group-box select { min-width: 0; }
@@ -340,6 +350,7 @@
 </head>
 <body>
   <form id="search">
+    <strong id="game-name">Sanitation Master</strong>
     <input id="address" type="text" placeholder="Enter an address" aria-label="Address" required>
     <button id="go" type="submit">Search</button>
     <span id="money" hidden></span>
@@ -352,6 +363,7 @@
 
   <div id="login" class="overlay" hidden>
     <form id="login-form">
+      <p class="game-name">Sanitation Master</p>
       <h1 id="login-title">Log in</h1>
       <label id="username-field" hidden>Username <input id="username" type="text" minlength="3" maxlength="20" autocomplete="username" disabled required></label>
       <label>Email <input id="email" type="email" autocomplete="email" required></label>
@@ -502,6 +514,14 @@
   <div id="customer" class="overlay" role="dialog" aria-modal="true" aria-labelledby="customer-address" hidden>
     <div class="card">
       <h1 id="customer-address"></h1>
+      <div id="place-row"><span id="place-now"></span><button id="place-change" type="button" class="plain">Change</button></div>
+      <div id="place-edit" hidden>
+        <label>Business <select id="place-pick"></select></label>
+        <div class="choice">
+          <button id="place-save" type="button">Save</button>
+          <button id="place-cancel" type="button" class="plain">Cancel</button>
+        </div>
+      </div>
       <p id="customer-busy"></p>
       <ul id="customer-dumpsters"></ul>
       <label id="customer-group-row">Group <select id="customer-group"></select></label>
@@ -538,13 +558,15 @@
       <h1 id="order-title"></h1>
       <p id="order-address"></p>
       <label id="order-pick-row">Dumpster <select id="order-pick"></select></label>
+      <label id="order-place-row">Business <select id="order-place"></select></label>
+      <p id="order-speed"></p>
       <label>Truck <select id="order-truck"></select></label>
       <p id="order-info" role="status"></p>
       <p id="order-last" class="warning">This is the last dumpster here, so picking it up ends this customer's contract.</p>
       <p id="order-message" class="form-message" role="alert"></p>
       <button id="order-send" type="button">Send the truck</button>
       <button id="order-cancel" type="button" class="plain">Cancel</button>
-      <small>Directions by OSRM. Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors.</small>
+      <small>Directions by OSRM. Places by Photon. Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors.</small>
     </div>
   </div>
 
@@ -2464,6 +2486,7 @@
       loadAll('employees', 'id, building_id, name, vehicle_id, seat, created_at', showEmployee);
       loadPacks();
       loadDumpsterSizes();
+      loadBusinessTypes();
       loadDumpsters();
     }
 
@@ -2540,12 +2563,12 @@
     // Works out when a dumpster will have how much in it, hour by hour, until it is full.
     function fillPlan(dumpster) {
       const known = fillPlans.get(dumpster.id);
-      if (known && known.since === dumpster.filling_since) return known;
+      const { time_zone: zone, business } = customers.has(dumpster.customer_id) ? customers.get(dumpster.customer_id).customer : { time_zone: 'UTC', business: 'other' };
+      if (known && known.since === dumpster.filling_since && known.business === business) return known;
       const size = dumpsterSize(dumpster.size);
-      const zone = customers.has(dumpster.customer_id) ? customers.get(dumpster.customer_id).customer.time_zone : 'UTC';
-      const hourly = size.hourly.map(Number);
-      const day = hourly.reduce((sum, one) => sum + one, 0) * size.days_to_fill;
-      const points = [{ time: Date.parse(dumpster.filling_since), full: 0 }];
+      const hourly = (businessType(business).hourly || size.hourly).map(Number);
+      const day = hourly.reduce((sum, one) => sum + one, 0) * size.days_to_fill / businessType(business).speed;
+      const points = [{ time: Date.parse(dumpster.filling_since), full: Number(dumpster.start_level) || 0 }];
       let hour = localHour(points[0].time, zone);
       while (points[points.length - 1].full < 1) {
         const last = points[points.length - 1];
@@ -2556,8 +2579,8 @@
         points.push({ time: last.time + hours * 3600000, full: full > 0.999999 ? 1 : full });
         hour = (Math.floor(hour) + 1) % 24;
       }
-      const plan = { since: dumpster.filling_since, points };
-      if (dumpsterSizes.length) fillPlans.set(dumpster.id, plan);
+      const plan = { since: dumpster.filling_since, business, points };
+      if (dumpsterSizes.length && businessTypes.length) fillPlans.set(dumpster.id, plan);
       return plan;
     }
 
@@ -2590,7 +2613,7 @@
 
     // How busy the customer is right now.
     function businessNote(customer) {
-      const { hourly } = dumpsterSize(dumpsters.find((one) => one.customer_id === customer.id)?.size);
+      const hourly = businessType(customer.business).hourly || dumpsterSize(dumpsters.find((one) => one.customer_id === customer.id)?.size).hourly;
       const now = serverNow();
       const speed = Number(hourly[Math.floor(localHour(now, customer.time_zone)) % 24]);
       const top = Math.max(...hourly.map(Number));
@@ -2598,7 +2621,7 @@
       const time = new Date(now).toLocaleTimeString('en-US', { timeZone: customer.time_zone, hour: 'numeric', minute: '2-digit' });
       return `It's ${time} there. ` + (customer.kind === 'residential'
         ? speed === top ? 'People are home, so cans fill really fast.' : speed === low ? 'Night time, so cans fill slowly.' : 'Regular daytime, so cans fill faster than at night.'
-        : speed === top ? 'Peak hours, so dumpsters fill really fast.' : speed === low ? 'Night time, so dumpsters fill slowly.' : 'Regular daytime, so dumpsters fill faster than at night.');
+        : speed >= top * 0.9 ? 'It\'s their busy time, so dumpsters fill the fastest.' : speed <= low * 1.5 ? 'It\'s their quiet time, so dumpsters fill slowly.' : 'It\'s a normal time for them.');
     }
 
     function dumpsterBar(dumpster) {
@@ -2885,13 +2908,14 @@
       throw problem;
     }
 
-    async function findAddress(spot) {
+    // The name of the place itself is left out when the player picks the business separately.
+    async function findAddress(spot, plain) {
       try {
         const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&lat=${spot.lat}&lon=${spot.lng}`);
         const { name, address: at } = await response.json();
         const street = [at.house_number, at.road].filter(Boolean).join(' ');
         const town = at.city || at.town || at.village || at.hamlet || at.municipality || at.county;
-        const parts = [name && name !== at.road ? name : '', street, town, at.state].filter(Boolean);
+        const parts = [!plain && name && name !== at.road ? name : '', street, town, at.state].filter(Boolean);
         if (parts.length) return [...new Set(parts)].join(', ').slice(0, 200);
       } catch (error) {
         console.error(error);
@@ -2973,10 +2997,16 @@
 
     function showCustomer(customer) {
       const known = customers.get(customer.id);
-      if (known) { known.customer = customer; return; }
-      const label = document.createElement('span');
       const home = customer.kind === 'residential';
-      label.textContent = (home ? 'Home: ' : 'Dumpster customer: ') + customer.address;
+      const title = (home ? 'Home: ' : 'Dumpster customer: ') + customerName(customer);
+      if (known) {
+        known.customer = customer;
+        known.label.textContent = title;
+        known.marker.getElement().setAttribute('aria-label', title);
+        return;
+      }
+      const label = document.createElement('span');
+      label.textContent = title;
       const marker = L.marker([customer.lat, customer.lng], { icon: L.divIcon({ className: home ? 'dumpster-icon can' : 'dumpster-icon', html: home ? CAN_SVG : DUMPSTER_SVG, iconSize: home ? [18, 18] : [22, 22], iconAnchor: home ? [9, 9] : [11, 11] }) })
         .bindTooltip(label, { direction: 'bottom', offset: [0, 11] })
         .addTo(map);
@@ -2989,7 +3019,7 @@
         setDelivering(null);
         openOrder({ kind: 'deliver', customer, pick });
       });
-      customers.set(customer.id, { customer, marker });
+      customers.set(customer.id, { customer, marker, label });
     }
 
     function goToCustomer(id) {
@@ -3014,7 +3044,7 @@
     function drawCustomers() {
       for (const button of customerFilters.children) button.setAttribute('aria-pressed', String(button.dataset.show === shownCustomers));
       const wanted = buildingSearch.value.trim().toLowerCase();
-      const people = shownCustomers === 'yards' ? [] : [...customers.values()].filter(({ customer }) => customer.kind !== 'residential' && customer.address.toLowerCase().includes(wanted));
+      const people = shownCustomers === 'yards' ? [] : [...customers.values()].filter(({ customer }) => customer.kind !== 'residential' && customerName(customer).toLowerCase().includes(wanted));
       const homes = shownCustomers === 'customers' ? [] : yards().filter(({ building }) => building.name.toLowerCase().includes(wanted));
       const items = [...people.map(({ customer }) => customerItem(customer)), ...homes.map(({ building }) => storageItem(building))];
       if (!items.length) {
@@ -3061,7 +3091,7 @@
     }
 
     function customerItem(customer) {
-      const item = listRow(DUMPSTER_SVG, customer.address, () => goToCustomer(customer.id), 'Details', () => showCustomerDetails(customer.id));
+      const item = listRow(DUMPSTER_SVG, customerName(customer), () => goToCustomer(customer.id), 'Details', () => showCustomerDetails(customer.id));
       item.querySelector('ul').append(...dumpstersAt(customer.id).map(dumpsterRow));
       return item;
     }
@@ -3189,6 +3219,7 @@
     function showCustomerDetails(id) {
       openCustomer = id;
       customerMessage.textContent = '';
+      placeEdit.hidden = true;
       customerBox.hidden = false;
       refreshCustomer();
       document.getElementById('customer-close').focus();
@@ -3205,7 +3236,9 @@
       const { customer } = entry;
       const here = dumpstersAt(customer.id);
       const staying = here.filter((one) => one.status !== 'to_yard');
-      document.getElementById('customer-address').textContent = customer.address;
+      document.getElementById('customer-address').textContent = customerName(customer);
+      document.getElementById('place-now').textContent = speedText(customer.business);
+      if (placeEdit.hidden) editPlace(false);
       document.getElementById('customer-busy').textContent = businessNote(customer);
       document.getElementById('customer-dumpsters').replaceChildren(...here.map((dumpster) => {
         const row = document.createElement('li');
@@ -3265,6 +3298,7 @@
       }
       listTrucks();
       orderAddress();
+      orderPlaces();
       document.getElementById('order-cancel').focus();
     }
 
@@ -3277,9 +3311,9 @@
     async function orderAddress() {
       const mine = order;
       const text = document.getElementById('order-address');
-      text.textContent = mine.customer.address || 'Looking up the address...';
+      text.textContent = (mine.customer.address && customerName(mine.customer)) || 'Looking up the address...';
       if (mine.customer.address) return;
-      const address = await findAddress(mine.customer);
+      const address = await findAddress(mine.customer, true);
       if (order !== mine) return;
       mine.customer.address = address;
       text.textContent = address;
@@ -3341,7 +3375,7 @@
     }
 
     function checkOrder() {
-      orderSend.disabled = !order || order.sending || !order.road || !order.customer.address;
+      orderSend.disabled = !order || order.sending || !order.road || !order.customer.address || (!document.getElementById('order-place-row').hidden && !orderPlace.value);
       orderPick.disabled = orderTruck.disabled = Boolean(order && order.sending);
     }
 
@@ -3364,12 +3398,14 @@
       checkOrder();
       orderMessage.textContent = '';
       if (mine.kind === 'deliver') {
+        const [business, place] = orderPlace.value ? JSON.parse(orderPlace.value) : ['other', ''];
         const [size, yard] = orderPick.value.split(' ');
         // Kept after a failed try, so trying again sends the same dumpster.
         const box = dumpsters.find((one) => one.yard_id === yard && one.status === 'yard' && one.size === Number(size));
         sent = box ? await db.rpc('send_dumpster', {
           trip_id: id, dumpster_id: box.id, truck_id: truck, customer_id: customer.id, customer_address: customer.address,
-          customer_lat: customer.lat, customer_lng: customer.lng, road: road.route, road_meters: road.meters, road_seconds: road.seconds
+          customer_lat: customer.lat, customer_lng: customer.lng, road: road.route, road_meters: road.meters, road_seconds: road.seconds,
+          customer_business: business, customer_place: place
         }) : { error: new Error('Dumpster is not in a yard') };
       } else {
         sent = await db.rpc('retrieve_dumpster', {
@@ -3389,6 +3425,193 @@
       roads.set(id, measure(readRoad(road.route)));
       if (order === mine) closeOrder();
       useDumpsterState(sent.data);
+    });
+
+    // ---- Nearby businesses ----
+
+    const PLACE_RANGE = 250; // Meters. Enough for a big parking lot, without reaching the next plaza.
+    let businessTypes = [];
+
+    async function loadBusinessTypes() {
+      const player = playerId;
+      const { data, error } = await db.from('business_types').select('type, name, speed, hourly').order('sort');
+      if (player !== playerId) return;
+      if (error) {
+        console.error(error);
+        showMessage('Could not load the business types. Refresh the page to try again.');
+        return;
+      }
+      businessTypes = data.map((one) => ({ ...one, speed: Number(one.speed), hourly: one.hourly && one.hourly.map(Number) }));
+      fillPlans.clear();
+      redrawDumpsters();
+    }
+
+    function businessType(type) {
+      return businessTypes.find((one) => one.type === type) || { type: 'other', name: 'Other business', speed: 1, hourly: null };
+    }
+
+    // The map's own labels, sorted into our kinds of business. Anything else, such as parking or benches, is left out.
+    const MAP_LABELS = {
+      gas: 'amenity:fuel',
+      restaurant: 'amenity:restaurant amenity:fast_food amenity:cafe amenity:bar amenity:pub amenity:food_court amenity:ice_cream amenity:biergarten amenity:nightclub shop:bakery shop:deli shop:pastry shop:coffee amenity:events_venue',
+      grocery: 'shop:supermarket shop:department_store shop:wholesale shop:mall shop:general shop:greengrocer shop:garden_centre shop:doityourself shop:hardware amenity:marketplace building:supermarket',
+      hotel: 'tourism:hotel tourism:motel tourism:guest_house tourism:hostel tourism:apartment building:hotel',
+      school: 'amenity:school amenity:college amenity:university amenity:kindergarten amenity:childcare building:school building:university building:college building:kindergarten building:dormitory',
+      medical: 'amenity:hospital amenity:clinic amenity:doctors amenity:dentist amenity:pharmacy amenity:veterinary amenity:nursing_home amenity:social_facility building:hospital',
+      apartments: 'building:apartments',
+      repair: 'shop:car_repair shop:tyres shop:car shop:motorcycle shop:car_parts shop:truck shop:trailer amenity:car_wash amenity:car_rental amenity:vehicle_inspection',
+      office: 'amenity:bank amenity:post_office building:office',
+      industrial: 'building:industrial building:warehouse building:manufacture shop:storage_rental man_made:works amenity:recycling amenity:waste_transfer_station',
+      public: 'amenity:place_of_worship amenity:library amenity:townhall amenity:community_centre amenity:fire_station amenity:police amenity:courthouse amenity:theatre amenity:cinema amenity:arts_centre amenity:public_building tourism:museum tourism:attraction tourism:theme_park tourism:zoo building:church building:public building:civic building:government building:fire_station leisure:park leisure:sports_centre leisure:stadium leisure:golf_course leisure:marina leisure:fitness_centre leisure:bowling_alley',
+      other: 'building:commercial'
+    };
+    const LABEL_KINDS = new Map(Object.entries(MAP_LABELS).flatMap(([kind, labels]) => labels.split(' ').map((label) => [label, kind])));
+    const WHOLE_LABELS = { shop: 'shop', office: 'office', craft: 'repair', healthcare: 'medical', club: 'public' };
+
+    function placeKind(key, value) {
+      return LABEL_KINDS.get(`${key}:${value}`) || (value === 'vacant' || value === 'no' ? undefined : WHOLE_LABELS[key]) || (key === 'building' && value === 'retail' ? 'shop' : undefined);
+    }
+
+    // Everything the map knows close to a spot, closest first.
+    const foundPlaces = new Map();
+    async function findPlaces(spot) {
+      const key = `${spot.lat.toFixed(5)},${spot.lng.toFixed(5)}`;
+      if (foundPlaces.has(key)) return foundPlaces.get(key);
+      const labels = ['amenity', 'shop', 'tourism', 'office', 'craft', 'healthcare', 'leisure', 'building', 'man_made', 'club'].map((one) => '&osm_tag=' + one).join('');
+      const response = await fetch(`https://photon.komoot.io/reverse?lat=${spot.lat}&lon=${spot.lng}&radius=${PLACE_RANGE / 1000}&limit=50&lang=en${labels}`);
+      if (!response.ok) throw new Error('Places failed: ' + response.status);
+      const seen = new Set();
+      const list = (await response.json()).features.map(({ properties: at, geometry }) => {
+        const [lng, lat] = geometry.coordinates;
+        const street = at.housenumber && at.street ? `${at.housenumber} ${at.street}` : '';
+        return { kind: placeKind(at.osm_key, at.osm_value), name: at.name || '', street, far: map.distance([spot.lat, spot.lng], [lat, lng]) };
+      }).filter((one) => one.kind && (one.name || one.street)).sort((a, b) => a.far - b.far)
+        // The same place is often on the map twice, as a business and as its building.
+        .filter((one) => {
+          const id = one.name || one.street;
+          if (seen.has(id) || (!one.name && seen.has(one.street))) return false;
+          seen.add(id).add(one.street);
+          return true;
+        }).slice(0, 25);
+      foundPlaces.set(key, list);
+      return list;
+    }
+
+    function feet(meters) {
+      return `${tons(Math.max(10, Math.round(meters * 3.281 / 10) * 10))} ft`;
+    }
+
+    // Fills a menu with nearby places, closest first, and then every kind of business for places the map is missing.
+    function placeMenu(menu, list, now) {
+      const near = document.createElement('optgroup');
+      const rest = document.createElement('optgroup');
+      near.label = list.length ? 'Nearby, closest first' : 'Nothing found nearby';
+      rest.label = 'Not in the list? Pick the kind';
+      const value = (kind, name) => JSON.stringify([kind, name]);
+      if (now && now.place && !list.some((one) => one.name === now.place && one.kind === now.business)) near.append(new Option(`${now.place}, ${businessType(now.business).name.toLowerCase()}`, value(now.business, now.place)));
+      near.append(...list.map((one) => new Option(`${one.name || 'Building at ' + one.street}, ${businessType(one.kind).name.toLowerCase()} (${feet(one.far)})`, value(one.kind, one.name))));
+      rest.append(...businessTypes.map((one) => new Option(one.name, value(one.type, ''))));
+      menu.replaceChildren(near, rest);
+      // Start with what it is now, or the closest place with a name.
+      const first = list.find((one) => one.name) || list[0];
+      const wanted = now ? value(now.business, now.place || '') : first ? value(first.kind, first.name) : value('other', '');
+      const matches = [...menu.options].filter((one) => one.value === wanted);
+      // Without a name, it is one of the plain kinds at the end of the menu.
+      (now && !now.place ? matches[matches.length - 1] : matches[0]).selected = true;
+    }
+
+    function speedText(type, size) {
+      const { name, speed } = businessType(type);
+      const how = speed >= 1.4 ? 'fills really fast' : speed > 1.05 ? 'fills a bit faster' : speed >= 0.95 ? 'fills at the normal speed' : speed > 0.65 ? 'fills a bit slower' : 'fills slowly';
+      if (!size) return `${name}, ${how}`;
+      const days = Math.round(dumpsterSize(size).days_to_fill / speed * 10) / 10;
+      return `${name}. A ${size}-yard ${how} here, in about ${days} ${days === 1 ? 'day' : 'days'}.`;
+    }
+
+    // "Speedway, 80 Horseblock Road". The address sometimes starts with the name already.
+    function customerName({ place, address }) {
+      return !place || address.startsWith(place) ? address : `${place}, ${address}`;
+    }
+
+    // While sending a dumpster to a new customer.
+    const orderPlace = document.getElementById('order-place');
+    const orderSpeed = document.getElementById('order-speed');
+
+    async function orderPlaces() {
+      const mine = order;
+      const fresh = mine.kind === 'deliver' && !customers.has(mine.customer.id);
+      document.getElementById('order-place-row').hidden = orderSpeed.hidden = !fresh;
+      if (!fresh) return;
+      orderPlace.replaceChildren(new Option('Looking for places nearby...', ''));
+      orderPlace.disabled = true;
+      orderSpeed.textContent = '';
+      let list = [];
+      try {
+        list = await findPlaces(mine.customer);
+      } catch (error) {
+        console.error(error);
+      }
+      if (order !== mine) return;
+      placeMenu(orderPlace, list);
+      orderPlace.disabled = false;
+      refreshOrderSpeed();
+      checkOrder();
+    }
+
+    function refreshOrderSpeed() {
+      if (orderPlace.value) orderSpeed.textContent = speedText(JSON.parse(orderPlace.value)[0], Number(orderPick.value.split(' ')[0]) || 6);
+    }
+    orderPlace.addEventListener('change', refreshOrderSpeed);
+    orderPick.addEventListener('change', refreshOrderSpeed);
+
+    // In a customer's details.
+    const placeEdit = document.getElementById('place-edit');
+    const placePick = document.getElementById('place-pick');
+    const placeSave = document.getElementById('place-save');
+
+    function editPlace(on) {
+      placeEdit.hidden = !on;
+      document.getElementById('place-row').hidden = on || !openCustomer || customers.get(openCustomer).customer.kind === 'residential';
+    }
+
+    document.getElementById('place-change').addEventListener('click', async () => {
+      const id = openCustomer;
+      const { customer } = customers.get(id);
+      placePick.replaceChildren(new Option('Looking for places nearby...', ''));
+      placePick.disabled = placeSave.disabled = true;
+      customerMessage.textContent = '';
+      editPlace(true);
+      let list = [];
+      try {
+        list = await findPlaces(customer);
+      } catch (error) {
+        console.error(error);
+        if (openCustomer === id) customerMessage.textContent = 'Could not look up nearby places. You can still pick the kind.';
+      }
+      if (openCustomer !== id) return;
+      placeMenu(placePick, list, customer);
+      placePick.disabled = placeSave.disabled = false;
+    });
+    document.getElementById('place-cancel').addEventListener('click', () => {
+      customerMessage.textContent = '';
+      editPlace(false);
+    });
+    placeSave.addEventListener('click', async () => {
+      const id = openCustomer;
+      const player = playerId;
+      const [kind, place] = JSON.parse(placePick.value);
+      placePick.disabled = placeSave.disabled = true;
+      customerMessage.textContent = '';
+      const { data, error } = await db.rpc('set_business', { client: id, new_business: kind, new_place: place });
+      placePick.disabled = placeSave.disabled = false;
+      if (player !== playerId) return;
+      if (error) {
+        console.error(error);
+        if (openCustomer === id) customerMessage.textContent = 'Could not change the business. Try again.';
+        return;
+      }
+      useDumpsterState(data);
+      if (openCustomer === id) editPlace(false);
     });
 
     // ---- Buying dumpsters ----
@@ -3602,7 +3825,7 @@
     }
 
     function stopName(id) {
-      return customers.has(id) ? customers.get(id).customer.address : 'the next stop';
+      return customers.has(id) ? customerName(customers.get(id).customer) : 'the next stop';
     }
 
     function runNote(run) {
@@ -3920,7 +4143,7 @@
         button.type = 'button';
         button.setAttribute('aria-pressed', String(at >= 0));
         number.textContent = at >= 0 ? at + 1 : '+';
-        name.textContent = customers.get(id).customer.address;
+        name.textContent = customerName(customers.get(id).customer);
         level.textContent = waiting ? 'on its way' : Math.floor(customerLevel(id) * 100) + '%';
         button.append(number, name, level);
         button.addEventListener('click', () => toggleStop(id));
