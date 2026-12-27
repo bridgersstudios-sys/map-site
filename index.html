@@ -370,6 +370,7 @@
     #owned .arrow svg { display: block; width: 18px; }
     #owned .eye[aria-pressed="true"] { border-color: #1565e8; background: #1565e8; color: #fff; }
     #owned .run { background: var(--soft); }
+    #owned .rolls { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
     #owned .tons.now { color: var(--accent-strong); font-weight: 600; }
     #owned p { margin-block: 2px; }
     #owned .run .go svg { width: 34px; }
@@ -1419,6 +1420,9 @@
 
     // Trucks that only move dumpsters or carts don't hold garbage.
     function truckSpecs(item) {
+      // Roll-offs carry one container at a time, and only the sizes made for them.
+      const sizes = [...(item.roll_off_sizes || [])].sort((a, b) => a.yards - b.yards);
+      if (sizes.length) return `Carries one container: ${sizes.map(({ yards, max_lbs: lbs }) => `${yards}-yard (up to ${tons(lbs / 2000)} tons)`).join(', ').replace(/, ([^,]*)$/, ' or $1')}`;
       return item.tons && `Holds ${item.tons} tons, ${item.yards} cubic yards`;
     }
 
@@ -2417,7 +2421,7 @@
 
     async function loadVehicleTypes() {
       const player = playerId;
-      const { data, error } = await db.from('vehicle_types').select('type, category, name, tons, yards, description, price, free_with_yard, max_crew, based_on').order('sort');
+      const { data, error } = await db.from('vehicle_types').select('type, category, name, tons, yards, description, price, free_with_yard, max_crew, based_on, roll_off_sizes (yards, name, max_lbs, customers, price)').order('sort');
       if (player !== playerId) return;
       if (error) {
         console.error(error);
@@ -2633,7 +2637,7 @@
           <button type="button" class="small plain cancel">Cancel</button>
         </form>
         <div class="slot-area"><p class="count"></p><ul class="slots"></ul></div>
-        <div class="storage"><span></span><div></div><button type="button" class="plain buy" aria-label="Buy dumpsters" title="Buy dumpsters">+</button><span></span><div></div><button type="button" class="plain buy" aria-label="Buy trash cans" title="Buy trash cans">+</button></div>
+        <div class="storage"><span></span><div></div><button type="button" class="plain buy" aria-label="Buy dumpsters" title="Buy dumpsters">+</button><span></span><div></div><button type="button" class="plain buy" aria-label="Buy trash cans" title="Buy trash cans">+</button><span></span><div></div><button type="button" class="plain buy" aria-label="Buy roll-offs" title="Buy roll-offs">+</button></div>
         <p class="rooms"></p>
         <button type="button" class="teach">Classes</button>
         <div class="garbage"><p class="amount"></p><div class="bar"></div></div>
@@ -2681,13 +2685,13 @@
         sellButton.disabled = parked > 0;
         sellButton.textContent = parked ? 'Sell all vehicles first to sell this' : `Sell for ${formatMoney(price)}${fullRefund(building) ? ' (full refund)' : ''}`;
         find('.selling').hidden = !selling;
-        const stored = dumpsters.filter((one) => one.yard_id === building.id);
+        const stored = [...dumpsters, ...rollOffs].filter((one) => one.yard_id === building.id);
         const extra = stored.reduce((sum, one) => sum + Math.floor(one.paid / 2), 0);
         const staff = employeesIn(building.id).length;
         const waiting = routes.filter((route) => (plans.get(route.plan_id) || {}).yard_id === building.id).length;
         find('.selling p').textContent = [
           `Sell ${building.name} for ${formatMoney(price)}? ${refundNote(building)}`,
-          stored.length ? `Its stored dumpsters and trash cans (${stored.length}) are sold too, for ${formatMoney(extra)}.` : '',
+          stored.length ? `Everything it stores (${stored.length} ${stored.length === 1 ? 'container' : 'containers'}) is sold too, for ${formatMoney(extra)}.` : '',
           staff ? `Its ${staff === 1 ? 'employee leaves' : `${staff} employees leave`}.` : '',
 waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled routes`} from here ${waiting === 1 ? 'stays and needs' : 'stay and need'} a truck from another Yard.` : '',
           'You can\'t undo this.'
@@ -2751,11 +2755,12 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
           where.classList.toggle('out', out);
         });
         const parts = find('.storage').children;
-        [EXTENSIONS.dumpster, EXTENSIONS.can].forEach((kind, i) => {
+        [EXTENSIONS.dumpster, EXTENSIONS.can, EXTENSIONS.roll].forEach((kind, i) => {
+          const label = kind.what[0].toUpperCase() + kind.what.slice(1);
           const [stored, room] = [storedIn(building.id, kind.cans).length, yardRoom(building, kind.cans)];
-          parts[i * 3].textContent = `${kind.cans ? 'Trash cans' : 'Dumpsters'}: ${stored} of ${room}`;
+          parts[i * 3].textContent = `${label}: ${stored} of ${room}`;
           const bar = fillBar({ filled: Math.min(stored, room), capacity: room });
-          bar.setAttribute('aria-label', kind.cans ? 'Trash cans stored' : 'Dumpsters stored');
+          bar.setAttribute('aria-label', `${label} stored`);
           parts[i * 3 + 1].replaceChildren(bar);
         });
         const going = Object.values(EXTENSIONS).filter((kind) => extensionLeft(building, kind)).length;
@@ -2797,7 +2802,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       find('.staff').addEventListener('click', () => openStaff(entry));
       find('.extend').addEventListener('click', () => openExtend(entry));
       find('.teach').addEventListener('click', () => openSchool(entry.building.id));
-      element.querySelectorAll('.buy').forEach((button, i) => button.addEventListener('click', () => openShop(entry.building.id, i === 1)));
+      element.querySelectorAll('.buy').forEach((button, i) => button.addEventListener('click', () => openShop(entry.building.id, [false, true, ROLL][i])));
       find('.market').addEventListener('click', () => openMarket(entry));
       find('.edit').addEventListener('click', () => {
         setError('');
@@ -3021,7 +3026,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     async function loadBuildings() {
       const before = [...buildings.keys()];
-      const ids = await loadAll('buildings', 'id, type, name, lat, lng, slots, capacity, filled, paid, created_at, dumpster_level, dumpster_ready_at, can_level, can_ready_at', showBuilding);
+      const ids = await loadAll('buildings', 'id, type, name, lat, lng, slots, capacity, filled, paid, created_at, dumpster_level, dumpster_ready_at, can_level, can_ready_at, rolloff_level, rolloff_ready_at', showBuilding);
       if (ids) before.filter((id) => !ids.has(id)).forEach(removeBuilding);
     }
 
@@ -3045,10 +3050,12 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     const MAX_DUMPSTERS = 3;
     const DUMPSTER_SVG = '<svg viewBox="0 0 24 18" fill="currentColor" aria-hidden="true"><path d="M1 3l22-2v2.500L1 5.500z"/><path d="M2 6.500h20L20 15H4z"/><circle cx="7" cy="16" r="1.800"/><circle cx="17" cy="16" r="1.800"/></svg>';
 
+    const ROLL_SVG = '<svg viewBox="0 0 24 18" fill="currentColor" aria-hidden="true"><path d="M0 3h24v2.200h-1L21 14H3L1 5.200H0z"/><path style="stroke: var(--surface)" stroke-width="1" d="M7 6v7M12 6v7M17 6v7"/><circle cx="5" cy="15.500" r="1.500"/><circle cx="19" cy="15.500" r="1.500"/></svg>';
     const CAN_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 3h13l3 1.500V7H4z"/><path d="M5 8.500h14L17.500 20H8z"/><circle cx="8" cy="20.500" r="2.500"/></svg>';
 
     let groups = [];
     let cartTrips = [];
+    let rollOffs = []; // The big containers. Separate from the dumpsters.
     let dumpsterSizes = []; // Size 0 is the trash can for homes.
     let customers = new Map(); // customer id -> { customer, marker }
     let dumpsters = [];
@@ -3256,9 +3263,11 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     // Only for showing. The database has the real ones, in extension_price, extension_seconds and skip_extension.
     // The second extension costs and takes twice as much as the first one, the third three times, and so on.
     const MAX_EXTENSIONS = 10;
+    const ROLL = 'roll'; // Where other storage says whether it's for cans.
     const EXTENSIONS = {
       dumpster: { cans: false, title: 'Dumpster space', what: 'dumpsters', adds: 1, price: 1000, seconds: 7200, level: 'dumpster_level', ready: 'dumpster_ready_at' },
-      can: { cans: true, title: 'Trash can space', what: 'trash cans', adds: 10, price: 750, seconds: 3600, level: 'can_level', ready: 'can_ready_at' }
+      can: { cans: true, title: 'Trash can space', what: 'trash cans', adds: 10, price: 750, seconds: 3600, level: 'can_level', ready: 'can_ready_at' },
+      roll: { cans: ROLL, title: 'Roll-off space', what: 'roll-offs', adds: 1, price: 2500, seconds: 10800, level: 'rolloff_level', ready: 'rolloff_ready_at' }
     };
     const extendBox = document.getElementById('extend');
     const extendMessage = document.getElementById('extend-message');
@@ -3361,8 +3370,9 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       extendBusy = true;
       extendMessage.textContent = '';
       refreshExtend();
-      const { data, error } = skip
-        ? await db.rpc('skip_extension', { building_id: building.id, for_cans: kind.cans, for_level: building[kind.level] })
+      const { data, error } = kind.cans === ROLL
+        ? await db.rpc('extend_roll_offs', { building_id: building.id, level: building[kind.level] || 0, skip })
+        : skip ? await db.rpc('skip_extension', { building_id: building.id, for_cans: kind.cans, for_level: building[kind.level] })
         : await db.rpc('order_extension', { building_id: building.id, for_cans: kind.cans, from_level: building[kind.level] || 0 });
       extendBusy = false;
       if (player !== playerId) return;
@@ -3383,7 +3393,12 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     document.getElementById('extend-close').addEventListener('click', closeExtend);
 
     // Either the dumpsters in a Yard or the trash cans.
+    function rollSizes() {
+      return vehicleTypes.flatMap((item) => item.roll_off_sizes || []).sort((a, b) => a.yards - b.yards);
+    }
+
     function storedIn(yardId, cans) {
+      if (cans === ROLL) return rollOffs.filter((one) => one.yard_id === yardId && one.status === 'yard');
       const now = serverNow();
       return dumpsters.filter((one) => one.yard_id === yardId && !one.size === Boolean(cans) && (one.status === 'yard' ||
         (one.status === 'to_customer' && cartTrips.some((trip) => !trip.leg && trip.cans.includes(one.id))) ||
@@ -3391,6 +3406,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     }
 
     function yardRoom(building, cans) {
+      if (cans === ROLL) return building.slots + extensionsDone(building, EXTENSIONS.roll);
       const kind = EXTENSIONS[cans ? 'can' : 'dumpster'];
       return (cans ? 5 + 10 * building.slots : building.slots * DUMPSTERS_PER_SLOT) + kind.adds * extensionsDone(building, kind);
     }
@@ -3425,6 +3441,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         homes: trip.homes || trip.cans.map((id) => (dumpsters.find((one) => one.id === id) || {}).customer_id)
       }));
       classes = state.classes || [];
+      rollOffs = state.roll_offs || [];
       loaners.clear();
       (state.loaners || []).forEach((one) => loaners.set(one.id, one));
       if (openVehicle && !findVehicle(openVehicle)) closeVehicle();
@@ -4054,13 +4071,38 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       // On a truck, coming back here.
       list.append(...trips.filter((trip) => trip.kind === 'retrieve' && trip.yard_id === building.id)
         .map((trip) => dumpsters.find((one) => one.id === trip.dumpster_id)).filter((one) => one && !one.customer_id).map(dumpsterRow));
+      item.append(...rollRows(building));
       return item;
     }
 
-    async function sellDumpster(id) {
+    // A Yard's roll-offs, under its dumpsters.
+    function rollRows(building) {
+      const here = storedIn(building.id, ROLL);
+      const amount = document.createElement('p');
+      amount.className = 'tons rolls';
+      amount.append(`${here.length} of ${yardRoom(building, ROLL)} roll-offs stored`, smallButton('Buy roll-off', true, () => openShop(building.id, ROLL)));
+      const list = document.createElement('ul');
+      list.append(...rollSizes().filter((size) => here.some((one) => one.size === size.yards)).map((size) => {
+        const same = here.filter((one) => one.size === size.yards);
+        const key = `${building.id} roll ${size.yards}`;
+        const row = document.createElement('li');
+        const name = document.createElement('span');
+        name.className = 'size wide';
+        name.textContent = `${same.length} × ${size.name}`;
+        row.append(name, smallButton(sellAsked === key ? `Sell 1 for ${formatMoney(Math.floor(same[0].paid / 2))}?` : 'Sell', true, () => {
+          if (sellAsked !== key) { sellAsked = key; refreshOwned(); return; }
+          sellAsked = null;
+          sellDumpster(same[0].id, 'sell_roll_off');
+        }));
+        return row;
+      }));
+      return [amount, list];
+    }
+
+    async function sellDumpster(id, how = 'sell_dumpster') {
       const player = playerId;
       showMessage('');
-      const { data, error } = await db.rpc('sell_dumpster', { old_id: id });
+      const { data, error } = await db.rpc(how, { old_id: id });
       if (player !== playerId) return;
       if (error) {
         console.error(error);
@@ -4609,11 +4651,16 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     let shopCans = false;
 
+    // The truck made for a size of roll-off.
+    function carrierOf(size) {
+      return (vehicleTypes.find((item) => (item.roll_off_sizes || []).some((one) => one.yards === size)) || { name: 'a roll-off truck' }).name;
+    }
+
     function openShop(yardId, cans) {
       shopYard = yardId;
-      shopCans = Boolean(cans);
+      shopCans = cans === ROLL ? ROLL : Boolean(cans);
       shopAmount.value = 1;
-      document.getElementById('shop-title').textContent = cans ? 'Buy trash cans' : 'Buy a dumpster';
+      document.getElementById('shop-title').textContent = cans === ROLL ? 'Buy a roll-off' : cans ? 'Buy trash cans' : 'Buy a dumpster';
       shopMessage.textContent = '';
       shopBox.hidden = false;
       refreshShop();
@@ -4631,16 +4678,17 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       if (!entry) return;
       const { building } = entry;
       const room = yardRoom(building, shopCans) - storedIn(building.id, shopCans).length;
-      const thing = shopCans ? 'trash can' : 'dumpster';
+      const roll = shopCans === ROLL;
+      const thing = roll ? 'roll-off' : shopCans ? 'trash can' : 'dumpster';
       document.getElementById('shop-room').textContent = room > 0
         ? `${building.name} has room for ${room} more ${room === 1 ? thing : thing + 's'}.`
-        : `${building.name} has no room. Each ${shopCans ? 'extra ' : ''}vehicle slot gives room for ${shopCans ? 10 : DUMPSTERS_PER_SLOT} ${shopCans ? 'more trash cans' : 'dumpsters'}. You can also expand its storage in the building's details.`;
-      document.getElementById('shop-list').replaceChildren(...dumpsterSizes.filter((size) => !size.yards === shopCans).map((size) => {
+        : `${building.name} has no room. Each ${shopCans === true ? 'extra ' : ''}vehicle slot gives room for ${roll ? '1 roll-off' : shopCans ? '10 more trash cans' : `${DUMPSTERS_PER_SLOT} dumpsters`}. You can also expand its storage in the building's details.`;
+      document.getElementById('shop-list').replaceChildren(...(roll ? rollSizes() : dumpsterSizes.filter((size) => !size.yards === shopCans)).map((size) => {
         const row = document.createElement('li');
-        row.innerHTML = (shopCans ? CAN_SVG : DUMPSTER_SVG) + '<div></div><button type="button">Buy</button>';
-        row.querySelector('button').hidden = shopCans; // Cans are bought by the amount instead.
+        row.innerHTML = (roll ? ROLL_SVG : shopCans ? CAN_SVG : DUMPSTER_SVG) + '<div></div><button type="button">Buy</button>';
+        row.querySelector('button').hidden = shopCans === true; // Cans are bought by the amount instead.
         const short = account && account.money < size.price;
-        const lines = [formatMoney(size.price) + (short ? ' (not enough money)' : ''), `Holds up to ${tons(size.max_lbs)} lbs` + (shopCans ? '' : ` (${size.max_lbs / 2000} tons)`), `Pays ${formatMoney(size.pay)} each time a full one is emptied`, size.customers].map((text, i) => {
+        const lines = [formatMoney(size.price) + (short ? ' (not enough money)' : ''), `Holds up to ${tons(size.max_lbs)} lbs` + (shopCans === true ? '' : ` (${size.max_lbs / 2000} tons)`), roll ? `Fits on ${carrierOf(size.yards)}. Can't be delivered yet` : `Pays ${formatMoney(size.pay)} each time a full one is emptied`, size.customers].map((text, i) => {
           const line = document.createElement('span');
           line.textContent = text;
           if (!i) line.className = 'price';
@@ -4669,8 +4717,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     }
 
     function refreshAmount() {
-      document.getElementById('shop-many').hidden = !shopCans;
-      if (!shopCans) return;
+      document.getElementById('shop-many').hidden = shopCans !== true;
+      if (shopCans !== true) return;
       const most = mostCans();
       const amount = Number(shopAmount.value);
       const good = Number.isInteger(amount) && amount >= 1 && amount <= most;
@@ -4708,7 +4756,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       shopMessage.textContent = '';
       refreshShop();
       const { ids } = dumpsterPurchase;
-      const { data, error } = size ? await db.rpc('buy_dumpster', { new_id: ids[0], to_yard: yard, yards: size }) : await db.rpc('buy_cans', { new_ids: ids, to_yard: yard });
+      const { data, error } = shopCans === ROLL ? await db.rpc('buy_roll_off', { new_id: ids[0], to_yard: yard, yards: size }) : size ? await db.rpc('buy_dumpster', { new_id: ids[0], to_yard: yard, yards: size }) : await db.rpc('buy_cans', { new_ids: ids, to_yard: yard });
       shopBusy = false;
       if (player !== playerId) return;
       if (error) {
@@ -6650,6 +6698,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       groups = [];
       cartTrips = [];
       classes = [];
+      rollOffs = [];
       loaners.clear();
       starter = null;
       starterNew = false;
@@ -7648,6 +7697,10 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'trips', filter: 'owner_id=eq.' + id }, dumpstersChanged)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'cart_trips', filter: 'owner_id=eq.' + id }, dumpstersChanged)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'roll_offs', filter: 'owner_id=eq.' + id }, dumpstersChanged)
+        .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'roll_offs' }, (change) => {
+          if (playerId === id && rollOffs.some((one) => one.id === change.old.id)) dumpstersChanged();
+        })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'classes', filter: 'owner_id=eq.' + id }, dumpstersChanged)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'tasks', filter: 'owner_id=eq.' + id }, dumpstersChanged)
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'tasks', filter: 'owner_id=eq.' + id }, dumpstersChanged)
