@@ -1376,7 +1376,9 @@
       // Low frame with a lift arm, tipping a dumpster off the back.
       container_delivery: '<path d="M6 21h39v4H6z"/><path d="M41 21V12L24 17" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M4 9l19-7 4 12-17 6z"/>',
       // Flatbed with stake sides.
-      cart_delivery: '<path d="M5 21h40v4H5z"/><path d="M6 8.500h36M6 13h36M6 17.500h36" stroke="currentColor" stroke-width="2.200"/><path d="M7 7v15M18.500 7v15M30 7v15M41 7v15" stroke="currentColor" stroke-width="2.200"/>'
+      cart_delivery: '<path d="M5 21h40v4H5z"/><path d="M6 8.500h36M6 13h36M6 17.500h36" stroke="currentColor" stroke-width="2.200"/><path d="M7 7v15M18.500 7v15M30 7v15M41 7v15" stroke="currentColor" stroke-width="2.200"/>',
+      // Long open-top container, tapered at the ends, sitting on the hoist rails.
+      roll_off: '<path d="M4 21.500h41v3.500H4z"/><path d="M2 6h42v2.500h-1.500L40 20H6L3.500 8.500H2z"/><path style="stroke: var(--surface)" stroke-width="1.300" d="M13 9.500V19M21 9.500V19M29 9.500V19M37 9.500V19"/>'
     };
 
     function truckPicture(type) {
@@ -1407,7 +1409,8 @@
       { category: 'front_loader', name: 'Front loaders' },
       { category: 'side_loader', name: 'Side loaders' },
       { category: 'container_delivery', name: 'Container delivery' },
-      { category: 'cart_delivery', name: 'Cart delivery' }
+      { category: 'cart_delivery', name: 'Cart delivery' },
+      { category: 'roll_off', name: 'Roll-offs' }
     ];
 
     function vehicleType(type) {
@@ -6725,7 +6728,9 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       sl_type_1: { by: 'Jeangagnon', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Waste_Management_Truck_Ottawa.jpg' },
       sl_type_2: { by: 'Michel Curi', license: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Autocar_Xpeditor_(16932142661).jpg' },
       container_delivery: { by: 'Ildar Sagdejev', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:2008-11-11_Unloading_dumspter_from_a_truck.jpg' },
-      cart_delivery: { by: 'Mr.choppers', license: 'CC BY-SA 3.0', page: 'https://commons.wikimedia.org/wiki/File:1999_Dodge_Ram_Cab_2500_4x4_stakebed.jpg' }
+      cart_delivery: { by: 'Mr.choppers', license: 'CC BY-SA 3.0', page: 'https://commons.wikimedia.org/wiki/File:1999_Dodge_Ram_Cab_2500_4x4_stakebed.jpg' },
+      ro_type_1: { by: 'Daniel Negron and David Dilemme', license: 'CC BY-SA 3.0', page: 'https://commons.wikimedia.org/wiki/File:Kenworth_Roll-off.jpg' },
+      ro_type_2: { by: 'Conncepts', license: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Galfab_Roll-Off_Hoist.jpg' }
     };
 
     const truckPopup = document.getElementById('truck-popup');
@@ -6875,14 +6880,14 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     // Only for showing. The database has the real ones, in private.course and skip_class. The price is for each student.
     const COURSES = {
-      cdl: { name: 'CDL B class', skill: 'CDL B', seats: 3, hours: 12, price: 2500, about: 'Rear loaders and Container Delivery Trucks. Front and side loaders need it too.' },
+      cdl: { name: 'CDL B class', skill: 'CDL B', seats: 3, hours: 12, price: 2500, about: 'Rear loaders and Container Delivery Trucks. Front loaders, side loaders and roll-offs need it too.' },
       driver: { name: 'Driver class', skill: 'Driver class', seats: 10, hours: 2, price: 250, about: 'Trucks that don\'t need a CDL, like the Cart Delivery Truck.' },
       front: { name: 'Front loader class', skill: 'Front loader class', seats: 5, hours: 4, price: 900, about: 'Front loaders, together with a CDL B.' },
       side: { name: 'Side loader certification', skill: 'Side loader certification', seats: 4, hours: 4, price: 900, about: 'Side loaders, together with a CDL B.' },
-      rolloff: { name: 'Roll-off class', skill: 'Roll-off class', seats: 8, hours: 5, price: 1000, about: 'Roll-off trucks. They aren\'t in the game yet.' }
+      rolloff: { name: 'Roll-off class', skill: 'Roll-off class', seats: 8, hours: 5, price: 1000, about: 'Roll-off trucks, together with a CDL B.' }
     };
     // What each kind of truck asks of its driver. The database has the same rules, in private.needed_skills.
-    const NEEDS = { rear_loader: ['cdl'], front_loader: ['cdl', 'front'], side_loader: ['cdl', 'side'], container_delivery: ['cdl'], cart_delivery: ['driver'] };
+    const NEEDS = { rear_loader: ['cdl'], front_loader: ['cdl', 'front'], side_loader: ['cdl', 'side'], container_delivery: ['cdl'], cart_delivery: ['driver'], roll_off: ['cdl', 'rolloff'] };
 
     const schoolBox = document.getElementById('school');
     const schoolCenter = document.getElementById('school-center');
