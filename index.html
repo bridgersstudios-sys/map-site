@@ -120,6 +120,10 @@
     .building-panel .slots button:hover { background: #cfe8da; }
     .building-panel .slots li.filled { padding: 0; border-style: solid; border-color: var(--green); background: var(--green-light); color: var(--green-dark); font-weight: 600; line-height: 1.15; }
     .building-panel .slots svg { display: block; width: 44px; margin: 0 auto 3px; }
+    .fill-bar { height: 16px; margin-top: 6px; overflow: hidden; border: 2px solid var(--green); border-radius: 999px; background: #fff; }
+    .fill-bar > div { height: 100%; background: var(--green); transition: width .4s; }
+    #owned .fill-bar { height: 8px; margin: 6px 4px 2px; border-width: 1px; }
+    #owned .tons { margin: 0 4px; color: #4d6b5a; font-size: 13px; }
     .building-panel .error { color: #b00020; }
     .building-panel .error:empty { display: none; }
     .name-form { flex-direction: column; padding: 14px 0 0; }
@@ -347,10 +351,42 @@
     const moneyText = document.getElementById('money');
     let account = null;
 
-    // Only for showing. The database enforces the real limit and price in buy_slot, so change both together.
+    // What upgrading each type gives. The limits and prices are only for showing. The database enforces
+    // the real ones in buy_slot and upgrade_landfill, so change both together.
     const MAX_SLOTS = 20;
-    function slotPrice(slots) {
-      return 5000 * slots;
+    const MAX_TONS = 400000;
+    const TONS_PER_UPGRADE = 50000;
+    const UPGRADES = {
+      yard: {
+        price: ({ slots }) => 5000 * slots,
+        full: ({ slots }) => slots >= MAX_SLOTS,
+        label: 'Add 1 slot',
+        buy: ({ id, slots }) => db.rpc('buy_slot', { building_id: id, from_slots: slots })
+      },
+      landfill: {
+        price: ({ capacity }) => 40000 * (capacity / TONS_PER_UPGRADE),
+        full: ({ capacity }) => capacity >= MAX_TONS,
+        label: `Hold ${tons(TONS_PER_UPGRADE)} more tons`,
+        buy: ({ id, capacity }) => db.rpc('upgrade_landfill', { building_id: id, from_capacity: capacity })
+      }
+    };
+
+    function tons(amount) {
+      return amount.toLocaleString('en-US');
+    }
+
+    // How full a landfill is.
+    function fillBar({ filled, capacity }) {
+      const bar = document.createElement('div');
+      bar.className = 'fill-bar';
+      bar.setAttribute('role', 'progressbar');
+      bar.setAttribute('aria-label', 'Garbage');
+      bar.setAttribute('aria-valuemin', 0);
+      bar.setAttribute('aria-valuemax', capacity);
+      bar.setAttribute('aria-valuenow', filled);
+      bar.innerHTML = '<div></div>';
+      bar.firstChild.style.width = (capacity ? filled / capacity * 100 : 0) + '%';
+      return bar;
     }
 
     // Code, symbol, name. This only changes how money looks, not what anything costs.
@@ -885,7 +921,11 @@
       });
 
       if (entry.building.type !== 'yard') {
-        item.querySelector('ul').remove();
+        const { filled, capacity } = entry.building;
+        const amount = document.createElement('p');
+        amount.className = 'tons';
+        amount.textContent = `${tons(filled)} of ${tons(capacity)} tons`;
+        item.querySelector('ul').replaceWith(fillBar(entry.building), amount);
         return item;
       }
       const parked = vehiclesIn(id);
@@ -917,7 +957,7 @@
         return;
       }
 
-      const entry = { building: { slots: 1, type: 'yard', ...building } };
+      const entry = { building: { type: 'yard', slots: 0, capacity: 0, filled: 0, ...building } };
       const label = document.createElement('span');
       entry.marker = L.marker([building.lat, building.lng], { icon: buildingType(entry.building.type).icon })
         .bindTooltip(label, { direction: 'bottom', offset: [0, 18] })
@@ -953,6 +993,7 @@
           <button type="button" class="small plain cancel">Cancel</button>
         </form>
         <div class="slot-area"><p class="count"></p><ul class="slots"></ul></div>
+        <div class="garbage"><p class="amount"></p><div class="bar"></div></div>
         <p class="error" role="alert"></p>
         <button type="button" class="market">Vehicle market</button>
         <button type="button" class="upgrade plain"></button>
@@ -983,10 +1024,15 @@
         const { name, slots } = entry.building;
         find('h2').textContent = name;
         find('.kind').textContent = buildingType(entry.building.type).name;
-        // Only Yards hold vehicles.
+        refreshPrice();
+        // Yards hold vehicles and landfills hold garbage.
         const isYard = entry.building.type === 'yard';
-        for (const part of ['.slot-area', '.market', '.upgrade']) find(part).hidden = !isYard;
+        for (const part of ['.slot-area', '.market']) find(part).hidden = !isYard;
+        find('.garbage').hidden = isYard;
         if (!isYard) {
+          const { filled, capacity } = entry.building;
+          find('.amount').textContent = `Garbage: ${tons(filled)} of ${tons(capacity)} tons (${Math.floor(filled / capacity * 100)}% full)`;
+          find('.bar').replaceChildren(fillBar(entry.building));
           resize();
           return;
         }
@@ -1007,15 +1053,14 @@
           }
           return slot;
         }));
-        refreshPrice();
         resize();
       }
       function refreshPrice() {
-        if (entry.building.type !== 'yard') return;
-        const price = slotPrice(entry.building.slots);
-        const full = entry.building.slots >= MAX_SLOTS;
+        const upgrade = UPGRADES[entry.building.type];
+        const price = upgrade.price(entry.building);
+        const full = upgrade.full(entry.building);
         const short = !account || account.money < price;
-        upgradeButton.textContent = full ? 'Fully upgraded' : 'Add 1 slot: ' + formatMoney(price);
+        upgradeButton.textContent = full ? 'Fully upgraded' : `${upgrade.label}: ${formatMoney(price)}`;
         upgradeButton.disabled = buying || full || short;
         find('.short').hidden = !account || full || !short;
       }
@@ -1055,18 +1100,19 @@
         buying = true;
         refreshPrice();
         setError('');
-        const { data, error } = await db.rpc('buy_slot', { building_id: entry.building.id, from_slots: entry.building.slots });
+        const { data, error } = await UPGRADES[entry.building.type].buy(entry.building);
         buying = false;
         if (player !== playerId) return;
         if (error) {
           console.error(error);
-          setError(error.message === 'Not enough money' ? 'You don\'t have enough money.' : 'Could not upgrade the Yard. Try again.');
+          setError(error.message === 'Not enough money' ? 'You don\'t have enough money.' : 'Could not upgrade the building. Try again.');
           refreshPrice();
           return;
         }
-        entry.building.slots = data.slots;
+        const { money, ...changes } = data;
+        Object.assign(entry.building, changes);
         entry.refresh();
-        setAccount({ money: data.money });
+        setAccount({ money });
       });
 
       return {
@@ -1162,7 +1208,7 @@
           return;
         }
         map.closePopup(popup);
-        showBuilding({ id, type, name, lat: spot.lat, lng: spot.lng, slots: type === 'yard' ? 1 : 0 });
+        showBuilding({ id, type, name, lat: spot.lat, lng: spot.lng, slots: type === 'yard' ? 1 : 0, capacity: type === 'landfill' ? TONS_PER_UPGRADE : 0, filled: 0 });
         if (truck) showVehicle({ id: truckId, building_id: id, type: truck, name: null, paid: 0, created_at: new Date().toISOString() });
         setAccount({ money: data.money });
       });
@@ -1218,7 +1264,7 @@
     function loadGame() {
       loadAccount();
       loadVehicleTypes();
-      loadAll('buildings', 'id, type, name, lat, lng, slots', showBuilding);
+      loadAll('buildings', 'id, type, name, lat, lng, slots, capacity, filled', showBuilding);
       loadVehicles();
     }
 
