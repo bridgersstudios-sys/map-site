@@ -1291,7 +1291,9 @@
         image = await preparePng(file);
       } catch (error) {
         console.error(error);
-        say('That isn\'t a PNG image. Try another file.');
+        say(error.message === 'Unreadable'
+          ? 'That file can\'t be opened. If it\'s inside a zip, extract the zip first, then drag the picture from the folder.'
+          : 'That isn\'t a picture this can use. Try a PNG.');
         if (picked === job) dropArea.disabled = false;
         return;
       }
@@ -1315,9 +1317,13 @@
 
     // Trucks are drawn small, so big pictures are shrunk to fit in 256 by 256.
     async function preparePng(file) {
-      const start = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-      if (![137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => start[i] === byte)) throw new Error('Not a PNG');
-      const picture = await createImageBitmap(file);
+      // Read all of it at once, first thing: files dragged out of a zip program can vanish right after the drop.
+      let bytes = null;
+      try { bytes = await file.arrayBuffer(); } catch (error) { console.error(error); }
+      if (!bytes || !bytes.byteLength) throw new Error('Unreadable');
+      // Any picture the browser can open is fine, because it is saved as a PNG below.
+      // That covers files that are named .png but are really another kind.
+      const picture = await createImageBitmap(new Blob([bytes]));
       const scale = Math.min(1, 256 / Math.max(picture.width, picture.height));
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(picture.width * scale));
