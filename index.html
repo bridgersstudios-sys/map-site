@@ -75,7 +75,10 @@
     #buildings .top input { padding: 6px 10px; font-size: 14px; }
     #build[aria-pressed="true"] { background: var(--green-dark); border-color: var(--green-dark); }
     #buildings.no-filters [id$="filters"]:not(#task-filters) { display: none; }
-    #buildings .top #filter-arrow { flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-left: auto; padding: 0; }
+    #buildings.no-filters #task-filters { padding-block: 4px; }
+    #buildings.no-filters #task-filters [data-show] { display: none; }
+    #buildings.no-filters #task-filters #filter-arrow { height: 26px; }
+    #buildings #filter-arrow { flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-left: auto; padding: 0; }
     #buildings #filter-arrow:not(.on) { background: var(--surface); color: var(--accent); }
     #buildings #filter-arrow svg { width: 18px; height: 18px; }
     #filters, #customer-filters, #route-filters, #home-filters, #task-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
@@ -4060,7 +4063,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     try { filtersOpen = localStorage.getItem('map-site.filters') !== 'no'; } catch (error) { console.error(error); }
 
     function refreshFilterArrow() {
-      const bar = [filterBar, customerFilters, homeFilters, routeFilters].find((one) => !one.hidden);
+      const bar = [filterBar, customerFilters, homeFilters, routeFilters, taskFilters].find((one) => !one.hidden);
       const chosen = bar && [...bar.children].find((button) => button.getAttribute('aria-pressed') === 'true');
       const filtered = !filtersOpen && chosen && chosen !== bar.children[0];
       buildingsPanel.classList.toggle('no-filters', !filtersOpen);
@@ -4088,6 +4091,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       buildingSearch.hidden = tab === 'routes' || tab === 'tasks';
       buildingSearch.parentElement.hidden = tab === 'tasks';
       taskFilters.hidden = tab !== 'tasks';
+      (tab === 'tasks' ? taskFilters : buildingSearch.parentElement).append(filterArrow);
       taskAsked = null;
       if (tab !== 'homes') viewedGroup = null;
       filterBar.hidden = !buildingsShown;
@@ -7099,7 +7103,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     const taskFilters = document.getElementById('task-filters');
     let shownTasks = 'all';
     taskFilters.addEventListener('click', (event) => {
-      const button = event.target.closest('button');
+      const button = event.target.closest('[data-show]');
       if (!button) return;
       shownTasks = button.dataset.show;
       ownedList.scrollTop = 0;
@@ -7107,7 +7111,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     });
 
     function drawTasks() {
-      for (const button of taskFilters.children) button.setAttribute('aria-pressed', String(button.dataset.show === shownTasks));
+      for (const button of taskFilters.querySelectorAll('[data-show]')) button.setAttribute('aria-pressed', String(button.dataset.show === shownTasks));
       const cans = shownTasks !== 'dumpsters';
       const boxes = shownTasks !== 'homes';
       const now = serverNow();
