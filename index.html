@@ -134,6 +134,11 @@
     #vehicle-ready { font-weight: 600; color: var(--accent); }
     #vehicle-load { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
     #vehicle-ready.not { color: var(--danger); }
+    #extend p { margin: 0; font-size: 14px; }
+    #extend-rows { display: flex; flex-direction: column; gap: 12px; }
+    #extend-rows > div { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 2px solid var(--line); border-radius: 8px; }
+    #extend h2 { margin: 0; font-size: 16px; }
+    .building-panel .storage { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; }
     #staff p { margin: 0; font-size: 14px; }
     #staff ul { max-height: 45vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
     #staff li { padding: 8px 2px; border-top: 1px solid var(--line); font-weight: 600; overflow-wrap: anywhere; }
@@ -503,6 +508,16 @@
       <p id="staff-message" class="form-message" role="alert"></p>
       <button id="staff-hire" type="button">Hire an employee</button>
       <button id="staff-close" type="button" class="plain">Close</button>
+    </div>
+  </div>
+
+  <div id="extend" class="overlay" role="dialog" aria-modal="true" aria-labelledby="extend-title" hidden>
+    <div class="card">
+      <h1 id="extend-title">Expand storage</h1>
+      <p id="extend-name"></p>
+      <div id="extend-rows"></div>
+      <p id="extend-message" class="form-message" role="alert"></p>
+      <button id="extend-close" type="button" class="plain">Close</button>
     </div>
   </div>
 
@@ -2396,10 +2411,12 @@
         entry.marker.getElement().setAttribute('aria-label', entry.building.name);
         entry.marker.getTooltip().update();
         panel.refresh();
+        watchExtensions(entry);
         refreshOwned();
         refreshMarket();
       };
       entry.refreshPrice = panel.refreshPrice;
+      entry.refreshStorage = panel.refreshStorage;
       entry.refresh();
       buildings.set(building.id, entry);
     }
@@ -2408,7 +2425,9 @@
       const entry = buildings.get(id);
       if (!entry) return;
       vehiclesIn(id).forEach((vehicle) => removeVehicle(vehicle.id));
+      clearTimeout(entry.readyTimer);
       if (staffEntry === entry) closeStaff();
+      if (extendEntry === entry) closeExtend();
       if (marketEntry === entry) closeMarket();
       entry.marker.remove();
       buildings.delete(id);
@@ -2430,10 +2449,12 @@
           <button type="button" class="small plain cancel">Cancel</button>
         </form>
         <div class="slot-area"><p class="count"></p><ul class="slots"></ul></div>
+        <div class="storage"><span></span><div></div><span></span><div></div></div>
         <div class="garbage"><p class="amount"></p><div class="bar"></div></div>
         <p class="error" role="alert"></p>
         <button type="button" class="staff plain"></button>
         <button type="button" class="market">Vehicle market</button>
+        <button type="button" class="extend plain">Expand storage</button>
         <button type="button" class="upgrade plain"></button>
         <p class="short" hidden>You don't have enough money for this yet.</p>
         <button type="button" class="sell plain"></button>
@@ -2494,7 +2515,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         refreshPrice();
         // Yards hold vehicles and landfills hold garbage.
         const isYard = entry.building.type === 'yard';
-        for (const part of ['.slot-area', '.staff', '.market']) find(part).hidden = !isYard;
+        for (const part of ['.slot-area', '.storage', '.staff', '.market', '.extend']) find(part).hidden = !isYard;
         find('.garbage').hidden = isYard;
         if (!isYard) {
           const { filled, capacity } = entry.building;
@@ -2504,6 +2525,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
           return;
         }
         find('.count').textContent = `Vehicle slots: ${slots} of ${MAX_SLOTS}`;
+        refreshStorage();
         find('.staff').textContent = `Employees: ${employeesIn(entry.building.id).length}`;
         const parked = vehiclesIn(entry.building.id);
         find('.slots').replaceChildren(...Array.from({ length: slots }, (_, i) => {
@@ -2523,6 +2545,20 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
           return slot;
         }));
         resize();
+      }
+      function refreshStorage() {
+        const { building } = entry;
+        if (building.type !== 'yard') return;
+        const parts = find('.storage').children;
+        [EXTENSIONS.dumpster, EXTENSIONS.can].forEach((kind, i) => {
+          const [stored, room] = [storedIn(building.id, kind.cans).length, yardRoom(building, kind.cans)];
+          parts[i * 2].textContent = `${kind.cans ? 'Trash cans' : 'Dumpsters'}: ${stored} of ${room}`;
+          const bar = fillBar({ filled: Math.min(stored, room), capacity: room });
+          bar.setAttribute('aria-label', kind.cans ? 'Trash cans stored' : 'Dumpsters stored');
+          parts[i * 2 + 1].replaceChildren(bar);
+        });
+        const going = Object.values(EXTENSIONS).filter((kind) => extensionLeft(building, kind)).length;
+        find('.extend').textContent = going ? `Expand storage (${going} being built)` : 'Expand storage';
       }
       function refreshPrice() {
         const upgrade = UPGRADES[entry.building.type];
@@ -2557,6 +2593,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         useDumpsterState(data);
       });
       find('.staff').addEventListener('click', () => openStaff(entry));
+      find('.extend').addEventListener('click', () => openExtend(entry));
       find('.market').addEventListener('click', () => openMarket(entry));
       find('.edit').addEventListener('click', () => {
         setError('');
@@ -2611,6 +2648,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       return {
         element,
         refresh,
+        refreshStorage,
         refreshPrice() {
           refreshPrice();
           resize();
@@ -2735,6 +2773,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       closeIcons();
       closeVehicle();
       closeStaff();
+      closeExtend();
       referencesBox.hidden = true;
       settingsBox.hidden = true;
     });
@@ -2774,7 +2813,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     async function loadBuildings() {
       const before = [...buildings.keys()];
-      const ids = await loadAll('buildings', 'id, type, name, lat, lng, slots, capacity, filled, paid, created_at', showBuilding);
+      const ids = await loadAll('buildings', 'id, type, name, lat, lng, slots, capacity, filled, paid, created_at, dumpster_level, dumpster_ready_at, can_level, can_ready_at', showBuilding);
       if (ids) before.filter((id) => !ids.has(id)).forEach(removeBuilding);
     }
 
@@ -3005,6 +3044,137 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       return `${trip.kind === 'deliver' ? 'Driving back' : 'Bringing a dumpster back'}. In the Yard at ${clock(Date.parse(trip.ends_at))}.${more}`;
     }
 
+    // ---- Storage extensions ----
+
+    // Only for showing. The database has the real ones, in extension_price, extension_seconds and skip_extension.
+    // The second extension costs and takes twice as much as the first one, the third three times, and so on.
+    const MAX_EXTENSIONS = 10;
+    const EXTENSIONS = {
+      dumpster: { cans: false, title: 'Dumpster space', what: 'dumpsters', adds: 1, price: 1000, seconds: 7200, level: 'dumpster_level', ready: 'dumpster_ready_at' },
+      can: { cans: true, title: 'Trash can space', what: 'trash cans', adds: 10, price: 750, seconds: 3600, level: 'can_level', ready: 'can_ready_at' }
+    };
+    const extendBox = document.getElementById('extend');
+    const extendMessage = document.getElementById('extend-message');
+    let extendEntry = null; // The Yard being expanded.
+    let extendBusy = false;
+    let skipAsked = null; // The extension whose skip was clicked once.
+
+    // Milliseconds until the newest extension is done, or 0.
+    function extensionLeft(building, kind) {
+      return building[kind.ready] ? Math.max(0, Date.parse(building[kind.ready]) - serverNow()) : 0;
+    }
+
+    function extensionsDone(building, kind) {
+      return (building[kind.level] || 0) - (extensionLeft(building, kind) ? 1 : 0);
+    }
+
+    // Twice the price at the start, and less as time passes.
+    function skipPrice(building, kind) {
+      const level = building[kind.level];
+      return 50 * Math.ceil(2 * kind.price * level * (extensionLeft(building, kind) / 1000) / (kind.seconds * level) / 50);
+    }
+
+    // Shows the new room as soon as an extension is done.
+    function watchExtensions(entry) {
+      clearTimeout(entry.readyTimer);
+      const waits = Object.values(EXTENSIONS).map((kind) => extensionLeft(entry.building, kind)).filter(Boolean);
+      if (waits.length) entry.readyTimer = setTimeout(() => { entry.refresh(); refreshShop(); refreshExtend(); }, Math.min(...waits) + 300);
+    }
+
+    // One box for each kind of storage. The parts stay the same, so clicking isn't interrupted by the clock.
+    const extendRows = Object.entries(EXTENSIONS).map(([name, kind]) => {
+      const row = document.createElement('div');
+      const [title, room, bar, note] = ['h2', 'p', 'div', 'p'].map((tag) => document.createElement(tag));
+      const button = document.createElement('button');
+      title.textContent = kind.title;
+      button.type = 'button';
+      button.addEventListener('click', () => changeExtension(name));
+      row.append(title, room, bar, note, button);
+      document.getElementById('extend-rows').append(row);
+      return { name, kind, room, bar, note, button };
+    });
+
+    function openExtend(entry) {
+      extendEntry = entry;
+      skipAsked = null;
+      extendMessage.textContent = '';
+      extendBox.hidden = false;
+      refreshExtend();
+      document.getElementById('extend-close').focus();
+    }
+
+    function closeExtend() {
+      extendBox.hidden = true;
+      extendEntry = null;
+    }
+
+    function refreshExtend() {
+      if (!extendEntry) return;
+      const { building } = extendEntry;
+      document.getElementById('extend-name').textContent = building.name;
+      extendRows.forEach(({ name, kind, room, bar, note, button }) => {
+        const level = building[kind.level] || 0;
+        const left = extensionLeft(building, kind);
+        if (!left && skipAsked === name) skipAsked = null;
+        room.textContent = `${storedIn(building.id, kind.cans).length} of ${yardRoom(building, kind.cans)} ${kind.what} stored. ${extensionsDone(building, kind)} of ${MAX_EXTENSIONS} extensions built.`;
+        bar.hidden = !left;
+        if (left) {
+          const price = skipPrice(building, kind);
+          const whole = fillBar({ filled: 1 - left / (kind.seconds * level * 1000), capacity: 1 });
+          whole.setAttribute('aria-label', 'Building');
+          bar.replaceChildren(whole);
+          note.textContent = `Building room for ${kind.adds} more. Done ${clock(Date.parse(building[kind.ready]))}, ${howLong(left / 1000)} left.`;
+          button.textContent = skipAsked === name ? `Click again to pay ${formatMoney(price)}` : `Skip the wait: ${formatMoney(price)}`;
+          button.className = 'plain';
+          button.disabled = extendBusy || !account || account.money < price;
+        } else if (level >= MAX_EXTENSIONS) {
+          note.textContent = 'This storage is as big as it gets.';
+          button.textContent = 'Fully expanded';
+          button.disabled = true;
+        } else {
+          const price = kind.price * (level + 1);
+          const short = !account || account.money < price;
+          note.textContent = `Room for ${kind.adds} more. Takes ${howLong(kind.seconds * (level + 1))}, and goes on while the game is closed.${short ? ' You don\'t have enough money for this yet.' : ''}`;
+          button.textContent = `Order for ${formatMoney(price)}`;
+          button.className = '';
+          button.disabled = extendBusy || short;
+        }
+      });
+    }
+    setInterval(refreshExtend, 1000);
+
+    async function changeExtension(name) {
+      const kind = EXTENSIONS[name];
+      const entry = extendEntry;
+      const { building } = entry;
+      const player = playerId;
+      const skip = extensionLeft(building, kind) > 0;
+      if (skip && skipAsked !== name) { skipAsked = name; refreshExtend(); return; }
+      skipAsked = null;
+      extendBusy = true;
+      extendMessage.textContent = '';
+      refreshExtend();
+      const { data, error } = skip
+        ? await db.rpc('skip_extension', { building_id: building.id, for_cans: kind.cans, for_level: building[kind.level] })
+        : await db.rpc('order_extension', { building_id: building.id, for_cans: kind.cans, from_level: building[kind.level] || 0 });
+      extendBusy = false;
+      if (player !== playerId) return;
+      if (error) {
+        console.error(error);
+        extendMessage.textContent = error.message === 'Not enough money' ? 'You don\'t have enough money.' : skip ? 'Could not skip the wait. Try again.' : 'Could not order the extension. Try again.';
+        refreshExtend();
+        return;
+      }
+      const { money, now, ...changes } = data;
+      clockGap = Date.parse(now) - Date.now();
+      Object.assign(building, changes);
+      if (buildings.has(building.id)) entry.refresh();
+      setAccount({ money });
+      refreshShop();
+      refreshExtend();
+    }
+    document.getElementById('extend-close').addEventListener('click', closeExtend);
+
     // Either the dumpsters in a Yard or the trash cans.
     function storedIn(yardId, cans) {
       const now = serverNow();
@@ -3014,7 +3184,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     }
 
     function yardRoom(building, cans) {
-      return cans ? 5 + 10 * building.slots : building.slots * DUMPSTERS_PER_SLOT;
+      const kind = EXTENSIONS[cans ? 'can' : 'dumpster'];
+      return (cans ? 5 + 10 * building.slots : building.slots * DUMPSTERS_PER_SLOT) + kind.adds * extensionsDone(building, kind);
     }
 
     function yards() {
@@ -3080,6 +3251,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     function redrawDumpsters() {
       refreshOwned();
+      buildings.forEach((entry) => entry.refreshStorage());
+      refreshExtend();
       refreshCustomer();
       refreshShop();
       refreshRoute();
@@ -4156,7 +4329,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const thing = shopCans ? 'trash can' : 'dumpster';
       document.getElementById('shop-room').textContent = room > 0
         ? `${building.name} has room for ${room} more ${room === 1 ? thing : thing + 's'}.`
-        : `${building.name} has no room. Each ${shopCans ? 'extra ' : ''}vehicle slot gives room for ${shopCans ? 10 : DUMPSTERS_PER_SLOT} ${shopCans ? 'more trash cans' : 'dumpsters'}.`;
+        : `${building.name} has no room. Each ${shopCans ? 'extra ' : ''}vehicle slot gives room for ${shopCans ? 10 : DUMPSTERS_PER_SLOT} ${shopCans ? 'more trash cans' : 'dumpsters'}. You can also expand its storage in the building's details.`;
       document.getElementById('shop-list').replaceChildren(...dumpsterSizes.filter((size) => !size.yards === shopCans).map((size) => {
         const row = document.createElement('li');
         row.innerHTML = (shopCans ? CAN_SVG : DUMPSTER_SVG) + '<div></div><button type="button">Buy</button>';
@@ -6062,7 +6235,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     // It does what the menu's own button does, so a menu that can't be closed right now stays open.
     const closers = {
-      settings: 'settings-close', market: 'market-close', staff: 'staff-close', upload: 'upload-cancel', icons: 'icons-close',
+      settings: 'settings-close', market: 'market-close', staff: 'staff-close', extend: 'extend-close', upload: 'upload-cancel', icons: 'icons-close',
       vehicle: 'vehicle-close', customer: 'customer-close', shop: 'shop-close', order: 'order-cancel', 'route-box': 'route-cancel', 'remove-box': 'remove-back', 'group-box': 'group-cancel'
     };
     for (const box of document.querySelectorAll('.overlay')) {
@@ -6280,6 +6453,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       employees.clear();
       clearDumpsters();
       closeStaff();
+      closeExtend();
       packs.clear();
       sharedPack = null;
       browsed = [];
