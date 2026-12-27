@@ -152,6 +152,23 @@
     #staff ul { max-height: 45vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
     #staff li { padding: 8px 2px; border-top: 1px solid var(--line); font-weight: 600; overflow-wrap: anywhere; }
     #staff li:first-child { border-top: 0; }
+    #staff li { display: flex; align-items: center; gap: 8px; }
+    #staff li > div { flex: 1; min-width: 0; }
+    #staff li button { flex: none; padding: 6px 10px; font-size: 13px; }
+    #staff .card, #school .card { max-width: 440px; }
+    #school p { margin: 0; font-size: 14px; }
+    #school h2 { margin: 0; font-size: 16px; }
+    #school ul { margin: 0; padding: 0; list-style: none; }
+    #school-classes { display: flex; flex-direction: column; gap: 10px; }
+    #school-classes li { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 2px solid var(--line); border-radius: 8px; font-size: 14px; }
+    #school-new { display: flex; flex-direction: column; gap: 10px; }
+    #school-people { max-height: 34vh; border: 2px solid var(--line); border-radius: 8px; overflow-y: auto; }
+    #school-people li + li { border-top: 1px solid var(--line); }
+    #school-people button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 0; background: none; color: inherit; font-weight: 600; text-align: left; }
+    #school-people button[aria-pressed="true"] { background: var(--soft); }
+    #school-people b { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 2px solid var(--edge); border-radius: 6px; color: var(--accent); font-size: 14px; line-height: 1; }
+    #school-people small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+    #school-people .none { padding: 10px; color: var(--muted); font-size: 14px; }
     #staff li span { display: block; color: var(--muted); font-size: 14px; font-weight: 400; }
     #vehicle .choice { display: flex; gap: 8px; }
     #vehicle .choice button { flex: 1; }
@@ -257,6 +274,7 @@
     .building-panel .slots button { width: 100%; height: 100%; padding: 6px 0; border: 0; background: none; color: inherit; font-size: 11px; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; }
     .building-panel .slots button:hover { background: var(--soft-hover); }
     .building-panel .slots li.filled { padding: 0; border-style: solid; border-color: var(--edge); background: var(--soft); color: var(--accent-strong); font-weight: 600; line-height: 1.15; }
+    .building-panel .rooms { white-space: pre-line; line-height: 1.5; }
     .building-panel .slots small { display: block; width: fit-content; margin: 4px auto 0; padding: 1px 6px; border-radius: 999px; background: var(--green); color: #fff; font-size: 10px; font-weight: 700; }
     .building-panel .slots small.out { background: #b86e00; }
     .building-panel .slots li.not-ready { border-style: dashed; }
@@ -526,6 +544,24 @@
       <p id="staff-message" class="form-message" role="alert"></p>
       <button id="staff-hire" type="button">Hire an employee</button>
       <button id="staff-close" type="button" class="plain">Close</button>
+    </div>
+  </div>
+
+  <div id="school" class="overlay" role="dialog" aria-modal="true" aria-labelledby="school-title" hidden>
+    <div class="card">
+      <h1 id="school-title">Training Center</h1>
+      <label id="school-pick">Training Center <select id="school-center"></select></label>
+      <p id="school-rooms"></p>
+      <ul id="school-classes"></ul>
+      <div id="school-new">
+        <h2>Start a class</h2>
+        <label>Class <select id="school-course"></select></label>
+        <p id="school-about"></p>
+        <ul id="school-people"></ul>
+        <button id="school-start" type="button"></button>
+      </div>
+      <p id="school-message" class="form-message" role="alert"></p>
+      <button id="school-close" type="button" class="plain">Close</button>
     </div>
   </div>
 
@@ -1013,6 +1049,13 @@
         plural: 'Landfills',
         price: (owned) => owned ? 15000 : 3000,
         svg: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M9 2h6v2h5v2.500H4V4h5zM5.300 8h13.400l-1.200 14h-11zM8.700 11v8h1.700v-8zM13.600 11v8h1.700v-8z"/></svg>'
+      },
+      {
+        type: 'training',
+        name: 'Training Center',
+        plural: 'Training Centers',
+        price: () => 25000,
+        svg: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3L1 8.500l11 5.500 8.500-4.250V16.500h2V8.500zM5 12.700v4c0 1.800 3.200 3.300 7 3.300s7-1.500 7-3.300v-4l-7 3.500z"/></svg>'
       }
     ];
     BUILDING_TYPES.forEach((item) => {
@@ -1042,6 +1085,7 @@
     // What upgrading each type gives. The limits and prices are only for showing. The database enforces
     // the real ones in buy_slot and upgrade_landfill, so change both together.
     const MAX_SLOTS = 20;
+    const MAX_ROOMS = 8;
     const MAX_TONS = 400000;
     const TONS_PER_UPGRADE = 50000;
     const UPGRADES = {
@@ -1056,6 +1100,12 @@
         full: ({ capacity }) => capacity >= MAX_TONS,
         label: `Hold ${tons(TONS_PER_UPGRADE)} more tons`,
         buy: ({ id, capacity }) => db.rpc('upgrade_landfill', { building_id: id, from_capacity: capacity })
+      },
+      training: {
+        price: ({ slots }) => 25000 * slots,
+        full: ({ slots }) => slots >= MAX_ROOMS,
+        label: 'Add a classroom',
+        buy: ({ id, slots }) => db.rpc('buy_classroom', { building_id: id, from_slots: slots })
       }
     };
 
@@ -1417,7 +1467,8 @@
     function crewNote(vehicle) {
       if (emptySeats(vehicle) && canGo(vehicle)) return 'Ready to use, but it has no helper yet';
       const empty = emptySeats(vehicle);
-      return empty ? `Can't be used yet. Needs ${empty} more ${empty === 1 ? 'employee' : 'employees'}.` : 'Ready to use';
+      const driver = [...employees.values()].some((person) => person.vehicle_id === vehicle.id && person.seat === 1);
+      return empty ? `Can't be used yet. Needs ${empty} more ${empty === 1 ? 'employee' : 'employees'}.${driver ? '' : ` ${needsText(vehicleType(vehicle.type))}`}` : 'Ready to use';
     }
 
     function refreshStaff(yardId) {
@@ -1435,7 +1486,15 @@
         const job = document.createElement('span');
         const truck = person.vehicle_id && findVehicle(person.vehicle_id);
         job.textContent = truck ? `${person.seat === 1 ? 'Driver' : 'Helper'} on ${vehicleLabel(truck)}` : 'Not on a truck';
-        row.append(person.name, job);
+        const lesson = classOf(person.id);
+        if (lesson) job.textContent = `In ${COURSES[lesson.course].name} until ${clock(Date.parse(lesson.ends_at))}`;
+        const skills = document.createElement('span');
+        skills.className = 'skills';
+        skills.textContent = (person.skills || []).length ? `Has: ${skillList(person.skills)}` : 'No training yet';
+        const text = document.createElement('div');
+        text.append(person.name, job, skills);
+        row.append(text);
+        if (!lesson && Object.keys(COURSES).some((id) => !(person.skills || []).includes(id))) row.append(smallButton('Send to training', true, () => sendToTraining(person)));
         return row;
       }));
       staffHire.hidden = people.length >= MAX_EMPLOYEES;
@@ -1497,7 +1556,7 @@
       if (truck) refreshStaff(truck.building_id); // Also puts the menus back if it could not save.
       if (error) {
         console.error(error);
-        if (openVehicle === truckId) vehicleMessage.textContent = error.message === 'Truck is busy' ? 'You can\'t move a driver while their truck is out or has jobs waiting.' : 'Could not change the crew. Try again.';
+        if (openVehicle === truckId) vehicleMessage.textContent = error.message === 'Truck is busy' ? 'You can\'t move a driver while their truck is out or has jobs waiting.' : error.message === 'Employee needs training' ? 'That employee needs training to drive this truck.' : error.message === 'Employee is in class' ? 'That employee is in class right now.' : 'Could not change the crew. Try again.';
       }
     }
 
@@ -1515,7 +1574,11 @@
         menu.append(new Option('Empty', ''), ...people.map((person) => {
           const truck = person.vehicle_id && findVehicle(person.vehicle_id);
           const where = !truck || person === holder ? '' : truck.id === vehicle.id ? ' (on this truck)' : ` (on ${vehicleLabel(truck)})`;
-          return new Option(person.name + where, person.id);
+          const lesson = classOf(person.id);
+          const missing = seat === 1 && person !== holder ? missingSkills(person, vehicleType(vehicle.type)) : [];
+          const option = new Option(person.name + (lesson ? ' (in class)' : missing.length ? ` (needs ${skillList(missing)})` : where), person.id);
+          option.disabled = Boolean(lesson || missing.length);
+          return option;
         }));
         menu.value = holder ? holder.id : '';
         menu.addEventListener('change', () => fillSeat(vehicle.id, seat, menu.value || null));
@@ -1543,6 +1606,7 @@
     let waitingHomes = new Map(); // customer id -> the task that brings it something
     let taskAsked = null; // The task whose Cancel was clicked once.
     let taskBusy = false;
+    let classes = []; // Going on now, in every Training Center.
     let viewedGroup = null; // The group picked with its eye button.
 
     // Only for showing. The database works out the real amount in private.refund, so change both together.
@@ -1593,7 +1657,7 @@
       document.getElementById('vehicle-name').textContent = vehicleLabel(vehicle);
       document.getElementById('vehicle-type').textContent = vehicleName(vehicle.type);
       const kind = vehicleType(vehicle.type);
-      document.getElementById('vehicle-about').textContent = kind ? [truckSpecs(kind), kind.description].filter(Boolean).join('. ') : '';
+      document.getElementById('vehicle-about').textContent = kind ? [truckSpecs(kind), `${kind.description} ${needsText(kind)}`].filter(Boolean).join('. ') : '';
       // Trucks that only ever have a driver don't need a crew size.
       const maxCrew = kind ? kind.max_crew : 1;
       document.getElementById('vehicle-crew-pick').hidden = maxCrew < 2;
@@ -2269,7 +2333,7 @@
         return span;
       };
       const short = account && account.money < item.price;
-      row.querySelector('div').append(item.name, line(formatMoney(item.price) + (short ? ' (not enough money)' : ''), 'price'), ...[truckSpecs(item), item.description].filter(Boolean).map((text) => line(text)));
+      row.querySelector('div').append(item.name, line(formatMoney(item.price) + (short ? ' (not enough money)' : ''), 'price'), ...[truckSpecs(item), item.description, needsText(item)].filter(Boolean).map((text) => line(text)));
       const buy = row.querySelector('button');
       buy.setAttribute('aria-label', 'Buy ' + item.name);
       buy.disabled = shopping || free < 1 || !account || short;
@@ -2407,6 +2471,10 @@
         entry.marker.openPopup();
       });
 
+      if (entry.building.type === 'training') {
+        item.querySelector('ul').replaceWith(smallLine(roomsText(entry.building)));
+        return item;
+      }
       if (entry.building.type !== 'yard') {
         const { filled, capacity } = entry.building;
         const amount = document.createElement('p');
@@ -2520,6 +2588,8 @@
         </form>
         <div class="slot-area"><p class="count"></p><ul class="slots"></ul></div>
         <div class="storage"><span></span><div></div><button type="button" class="plain buy" aria-label="Buy dumpsters" title="Buy dumpsters">+</button><span></span><div></div><button type="button" class="plain buy" aria-label="Buy trash cans" title="Buy trash cans">+</button></div>
+        <p class="rooms"></p>
+        <button type="button" class="teach">Classes</button>
         <div class="garbage"><p class="amount"></p><div class="bar"></div></div>
         <p class="error" role="alert"></p>
         <button type="button" class="staff plain"></button>
@@ -2586,7 +2656,10 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         // Yards hold vehicles and landfills hold garbage.
         const isYard = entry.building.type === 'yard';
         for (const part of ['.slot-area', '.storage', '.staff', '.market', '.extend']) find(part).hidden = !isYard;
-        find('.garbage').hidden = isYard;
+        const isSchool = entry.building.type === 'training';
+        find('.garbage').hidden = isYard || isSchool;
+        find('.teach').hidden = find('.rooms').hidden = !isSchool;
+        if (isSchool) { refreshRooms(); resize(); return; }
         if (!isYard) {
           const { filled, capacity } = entry.building;
           find('.amount').textContent = `Garbage: ${tons(filled)} of ${tons(capacity)} tons (${Math.floor(filled / capacity * 100)}% full)`;
@@ -2618,8 +2691,13 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         refreshStorage();
         resize();
       }
+      function refreshRooms() {
+        const { building } = entry;
+        find('.rooms').textContent = [roomsText(building), ...classesIn(building.id).map((one) => `${COURSES[one.course].name}: ${one.students.length} ${one.students.length === 1 ? 'student' : 'students'}, done ${clock(Date.parse(one.ends_at))}.`)].join('\n');
+      }
       function refreshStorage() {
         const { building } = entry;
+        if (building.type === 'training') { refreshRooms(); return; }
         if (building.type !== 'yard') return;
         find('.slots').querySelectorAll('[data-truck]').forEach((where) => {
           const out = onTheRoad(where.dataset.truck);
@@ -2661,6 +2739,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
           console.error(error);
           setError({
             'Building has vehicles': 'Sell all of its vehicles first.',
+            'Class is going on': entry.building.type === 'training' ? 'Wait until its classes are done.' : 'Some of its employees are in class. Wait until they\'re done.',
             'Truck is using it': 'A truck is using this building right now. Wait until it\'s home.',
             'Route is using it': 'A scheduled route unloads here. Change that route\'s landfill or delete the route first.'
           }[error.message] || 'Could not sell the building. Try again.');
@@ -2671,6 +2750,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       });
       find('.staff').addEventListener('click', () => openStaff(entry));
       find('.extend').addEventListener('click', () => openExtend(entry));
+      find('.teach').addEventListener('click', () => openSchool(entry.building.id));
       element.querySelectorAll('.buy').forEach((button, i) => button.addEventListener('click', () => openShop(entry.building.id, i === 1)));
       find('.market').addEventListener('click', () => openMarket(entry));
       find('.edit').addEventListener('click', () => {
@@ -2820,7 +2900,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         }
         const paid = buildingPrice(buildingType(type));
         map.closePopup(popup);
-        showBuilding({ id, paid, created_at: new Date(serverNow()).toISOString(), type, name, lat: spot.lat, lng: spot.lng, slots: type === 'yard' ? 1 : 0, capacity: type === 'landfill' ? TONS_PER_UPGRADE : 0, filled: 0 });
+        showBuilding({ id, paid, created_at: new Date(serverNow()).toISOString(), type, name, lat: spot.lat, lng: spot.lng, slots: type === 'landfill' ? 0 : 1, capacity: type === 'landfill' ? TONS_PER_UPGRADE : 0, filled: 0 });
         if (truck) showVehicle({ id: truckId, building_id: id, type: truck, name: null, crew: 1, paid: 0, created_at: new Date().toISOString() });
         data.employees.forEach(showEmployee);
         setAccount({ money: data.money });
@@ -2852,6 +2932,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       closeVehicle();
       closeStaff();
       closeExtend();
+      closeSchool();
       referencesBox.hidden = true;
       settingsBox.hidden = true;
     });
@@ -2900,7 +2981,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       loadVehicleTypes();
       loadBuildings();
       loadVehicles();
-      loadAll('employees', 'id, building_id, name, vehicle_id, seat, created_at', showEmployee);
+      loadAll('employees', 'id, building_id, name, vehicle_id, seat, skills, created_at', showEmployee);
       loadPacks();
       loadDumpsterSizes();
       loadBusinessTypes();
@@ -3288,6 +3369,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       groupNames = new Map(groups.map((group) => [group.id, group.name]));
       piles = null;
       cartTrips = state.cart_trips;
+      classes = state.classes || [];
+      employees.forEach((person) => { if (state.skills && state.skills[person.id]) person.skills = state.skills[person.id]; });
       tasks = (state.tasks || []).map((task) => ({ ...task, homes: task.homes.filter((id) => state.customers.some((one) => one.id === id)) })).filter((task) => task.homes.length);
       waitingHomes = new Map(tasks.filter((task) => task.kind === 'deliver').flatMap((task) => task.homes.map((id) => [id, task])));
       for (const id of cartRoads.keys()) if (!cartTrips.some((one) => one.id === id)) cartRoads.delete(id);
@@ -3332,6 +3415,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       refreshOwned();
       buildings.forEach((entry) => entry.refreshStorage());
       refreshExtend();
+      refreshSchool();
+      if (staffEntry) refreshStaff(staffEntry.building.id);
       refreshCustomer();
       refreshShop();
       refreshRoute();
@@ -3594,6 +3679,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       cartTrips.forEach((trip) => times.push(Date.parse(trip.leg_end || trip.starts_at)));
       runs.forEach((run) => { times.push(Date.parse(run.leg_end || run.starts_at)); if (run.leg && run.stay > 60) times.push(reachTime(run)); });
       routes.forEach((route) => times.push(Date.parse(route.next_run_at)));
+      classes.forEach((one) => times.push(Date.parse(one.ends_at)));
       const due = times.some((time) => time > stateTime && time <= now);
       if (due && Date.now() > nextTry) loadDumpsters();
     }, 1000);
@@ -6277,6 +6363,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       addressLine.length = 0;
       groups = [];
       cartTrips = [];
+      classes = [];
+      closeSchool();
       tasks = [];
       waitingHomes = new Map();
       refreshTaskCount();
@@ -6398,7 +6486,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     // It does what the menu's own button does, so a menu that can't be closed right now stays open.
     const closers = {
-      settings: 'settings-close', market: 'market-close', staff: 'staff-close', extend: 'extend-close', upload: 'upload-cancel', icons: 'icons-close',
+      settings: 'settings-close', market: 'market-close', staff: 'staff-close', extend: 'extend-close', school: 'school-close', upload: 'upload-cancel', icons: 'icons-close',
       vehicle: 'vehicle-close', customer: 'customer-close', shop: 'shop-close', order: 'order-cancel', 'route-box': 'route-cancel', 'remove-box': 'remove-back', 'group-box': 'group-cancel'
     };
     for (const box of document.querySelectorAll('.overlay')) {
@@ -6424,6 +6512,239 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         }
         document.getElementById(closers[box.id]).click();
       });
+    }
+
+    // ---- Training ----
+
+    // Only for showing. The database has the real ones, in private.course and skip_class. The price is for each student.
+    const COURSES = {
+      cdl: { name: 'CDL B class', skill: 'CDL B', seats: 3, hours: 12, price: 2500, about: 'Rear loaders and Container Delivery Trucks. Front and side loaders need it too.' },
+      driver: { name: 'Driver class', skill: 'Driver class', seats: 10, hours: 2, price: 250, about: 'Trucks that don\'t need a CDL, like the Cart Delivery Truck.' },
+      front: { name: 'Front loader class', skill: 'Front loader class', seats: 5, hours: 4, price: 900, about: 'Front loaders, together with a CDL B.' },
+      side: { name: 'Side loader certification', skill: 'Side loader certification', seats: 4, hours: 4, price: 900, about: 'Side loaders, together with a CDL B.' },
+      rolloff: { name: 'Roll-off class', skill: 'Roll-off class', seats: 8, hours: 5, price: 1000, about: 'Roll-off trucks. They aren\'t in the game yet.' }
+    };
+    // What each kind of truck asks of its driver. The database has the same rules, in private.needed_skills.
+    const NEEDS = { rear_loader: ['cdl'], front_loader: ['cdl', 'front'], side_loader: ['cdl', 'side'], container_delivery: ['cdl'], cart_delivery: ['driver'] };
+
+    const schoolBox = document.getElementById('school');
+    const schoolCenter = document.getElementById('school-center');
+    const schoolCourse = document.getElementById('school-course');
+    const schoolStart = document.getElementById('school-start');
+    const schoolMessage = document.getElementById('school-message');
+    let school = null; // { picked, id, busy, asked, drawn }
+    schoolCourse.append(...Object.entries(COURSES).map(([id, one]) => new Option(one.name, id)));
+
+    function skillList(ids) {
+      const names = Object.keys(COURSES).filter((id) => ids.includes(id)).map((id) => COURSES[id].skill);
+      return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+    }
+
+    // A CDL also covers trucks that don't need one.
+    function missingSkills(person, kind) {
+      const has = person.skills || [];
+      return ((kind && NEEDS[kind.category]) || []).filter((id) => !has.includes(id) && !(id === 'driver' && has.includes('cdl')));
+    }
+
+    function needsText(kind) {
+      const ids = (kind && NEEDS[kind.category]) || [];
+      return ids.length ? `The driver needs: ${skillList(ids)}${ids.includes('driver') ? ' or CDL B' : ''}.` : '';
+    }
+
+    function classesIn(centerId) {
+      return classes.filter((one) => one.building_id === centerId);
+    }
+
+    function classOf(personId) {
+      return classes.find((one) => one.students.includes(personId));
+    }
+
+    function roomsText(building) {
+      const used = classesIn(building.id).length;
+      return `${used} of ${building.slots} ${building.slots === 1 ? 'classroom' : 'classrooms'} in use.`;
+    }
+
+    function centers() {
+      return [...buildings.values()].map(({ building }) => building).filter(({ type }) => type === 'training');
+    }
+
+    function sendToTraining(person) {
+      const list = centers();
+      if (!list.length) {
+        staffMessage.textContent = 'You need a Training Center first. Place one with New building.';
+        return;
+      }
+      const free = list.find((one) => classesIn(one.id).length < one.slots) || list[0];
+      closeStaff();
+      // Starts on something useful: what their truck needs, or else the first class they don't have.
+      const truck = person.vehicle_id && findVehicle(person.vehicle_id);
+      const missing = truck ? missingSkills(person, vehicleType(truck.type)) : [];
+      openSchool(free.id, { person, course: missing[0] || Object.keys(COURSES).find((id) => !(person.skills || []).includes(id)) });
+    }
+
+    function openSchool(centerId, { person = null, course = 'cdl' } = {}) {
+      school = { picked: new Set(person ? [person.id] : []), id: crypto.randomUUID(), busy: false, asked: null, drawn: '' };
+      schoolCenter.replaceChildren(...centers().map((one) => new Option(one.name, one.id)));
+      schoolCenter.value = centerId;
+      document.getElementById('school-pick').hidden = schoolCenter.options.length < 2;
+      schoolCourse.value = course;
+      schoolMessage.textContent = '';
+      schoolBox.hidden = false;
+      refreshSchool();
+      document.getElementById('school-close').focus();
+    }
+
+    function closeSchool() {
+      schoolBox.hidden = true;
+      school = null;
+    }
+    document.getElementById('school-close').addEventListener('click', closeSchool);
+
+    // Three times what the class cost at the start, and less as time passes.
+    function graduatePrice(one) {
+      const { price, hours } = COURSES[one.course];
+      const left = Math.max(0, Date.parse(one.ends_at) - serverNow()) / 1000;
+      return 50 * Math.ceil(3 * price * one.students.length * left / (hours * 3600) / 50);
+    }
+
+    // Only the texts change every second. The rows and buttons are made again when the classes change.
+    function refreshClasses() {
+      if (!school) return;
+      const here = classesIn(schoolCenter.value);
+      const list = document.getElementById('school-classes');
+      const key = here.map((one) => one.id).join();
+      if (school.drawn !== key || list.children.length !== here.length) {
+        school.drawn = key;
+        list.replaceChildren(...here.map((one) => {
+          const row = document.createElement('li');
+          const [name, people, bar, note] = ['strong', 'span', 'div', 'span'].map((tag) => document.createElement(tag));
+          name.textContent = COURSES[one.course].name;
+          people.textContent = one.students.map((id) => (employees.get(id) || { name: 'Someone' }).name).join(', ');
+          row.append(name, people, bar, note, smallButton('', true, () => graduate(one.id)));
+          return row;
+        }));
+      }
+      here.forEach((one, i) => {
+        const [, , bar, note, button] = list.children[i].children;
+        const whole = COURSES[one.course].hours * 3600000;
+        const left = Math.max(0, Date.parse(one.ends_at) - serverNow());
+        const price = graduatePrice(one);
+        const line = fillBar({ filled: Math.max(0, 1 - left / whole), capacity: 1 });
+        line.setAttribute('aria-label', 'Class');
+        bar.replaceChildren(line);
+        note.textContent = `Graduates ${clock(Date.parse(one.ends_at))}, ${howLong(left / 1000)} left.`;
+        button.textContent = school.asked === one.id ? `Click again to pay ${formatMoney(price)}` : `Skip to graduation: ${formatMoney(price)}`;
+        button.disabled = school.busy || !left || !account || account.money < price;
+      });
+    }
+    setInterval(refreshClasses, 1000);
+
+    function refreshSchool() {
+      if (!school) return;
+      const entry = buildings.get(schoolCenter.value);
+      if (!entry) { closeSchool(); return; }
+      const { building } = entry;
+      const course = COURSES[schoolCourse.value];
+      const full = classesIn(building.id).length >= building.slots;
+      document.getElementById('school-title').textContent = building.name;
+      document.getElementById('school-rooms').textContent = roomsText(building) + (full ? ` Wait for a class to finish${building.slots < MAX_ROOMS ? ', or add a classroom in the building\'s details' : ''}.` : '');
+      document.getElementById('school-new').hidden = full;
+      refreshClasses();
+      if (full) return;
+      document.getElementById('school-about').textContent = `For: ${course.about} Up to ${course.seats} students, ${course.hours} hours, ${formatMoney(course.price)} each. Students leave their truck while they're in class.`;
+      const busy = (person) => Boolean(person.vehicle_id && truckNote(person.vehicle_id));
+      const people = [...employees.values()].filter((person) => !(person.skills || []).includes(schoolCourse.value) && !classOf(person.id))
+        .sort((a, b) => busy(a) - busy(b) || a.name.localeCompare(b.name));
+      school.picked.forEach((id) => { if (!people.some((one) => one.id === id && !busy(one))) school.picked.delete(id); });
+      const rows = people.map((person) => {
+        const row = document.createElement('li');
+        const button = document.createElement('button');
+        const mark = document.createElement('b');
+        const text = document.createElement('span');
+        const more = document.createElement('small');
+        const picked = school.picked.has(person.id);
+        const truck = person.vehicle_id && findVehicle(person.vehicle_id);
+        const yard = buildings.get(person.building_id);
+        button.type = 'button';
+        button.setAttribute('aria-pressed', String(picked));
+        button.disabled = school.busy || busy(person) || (!picked && school.picked.size >= course.seats);
+        mark.textContent = picked ? '✓' : '';
+        more.textContent = [yard ? yard.building.name : '', truck ? (busy(person) ? `${vehicleLabel(truck)} is busy` : `on ${vehicleLabel(truck)}`) : '', (person.skills || []).length ? `has ${skillList(person.skills)}` : ''].filter(Boolean).join(', ');
+        text.append(person.name, more);
+        button.append(mark, text);
+        button.addEventListener('click', () => {
+          if (picked) school.picked.delete(person.id); else school.picked.add(person.id);
+          schoolMessage.textContent = '';
+          refreshSchool();
+        });
+        row.append(button);
+        return row;
+      });
+      if (!rows.length) {
+        const none = document.createElement('li');
+        none.className = 'none';
+        none.textContent = employees.size ? 'Everyone already has this, or is in class.' : 'You have no employees yet. Hire some in a Yard.';
+        rows.push(none);
+      }
+      const list = document.getElementById('school-people');
+      const scroll = list.scrollTop;
+      list.replaceChildren(...rows);
+      list.scrollTop = scroll;
+      const count = school.picked.size;
+      const price = count * course.price;
+      const short = !account || account.money < price;
+      schoolStart.textContent = school.busy ? 'One moment...' : !count ? 'Pick at least one student' : short ? `You need ${formatMoney(price)}` : `Start with ${count} of ${course.seats} students for ${formatMoney(price)}`;
+      schoolStart.disabled = school.busy || !count || short;
+    }
+    schoolCourse.addEventListener('change', () => {
+      // Keeps the picked people, up to what the new class can hold.
+      school.picked = new Set([...school.picked].slice(0, COURSES[schoolCourse.value].seats));
+      refreshSchool();
+    });
+    schoolCenter.addEventListener('change', () => { school.asked = null; refreshSchool(); });
+
+    const SCHOOL_PROBLEMS = {
+      'Not enough money': 'You don\'t have enough money.',
+      'No free classroom': 'All classrooms are in use.',
+      'Truck is busy': 'One of them is on a truck that\'s out or has jobs waiting.',
+      'Student is in class': 'One of them is already in class.'
+    };
+
+    async function changeSchool(send, after) {
+      const mine = school;
+      const player = playerId;
+      mine.busy = true;
+      schoolMessage.textContent = '';
+      refreshSchool();
+      const { data, error } = await send();
+      if (player !== playerId) return;
+      mine.busy = false;
+      if (error) {
+        console.error(error);
+        if (school === mine) schoolMessage.textContent = SCHOOL_PROBLEMS[error.message] || 'That didn\'t work. Try again.';
+        refreshSchool();
+        return;
+      }
+      if (after) after();
+      useDumpsterState(data);
+      refreshSchool();
+    }
+
+    schoolStart.addEventListener('click', () => {
+      const students = [...school.picked];
+      const mine = school;
+      changeSchool(() => db.rpc('start_class', { class_id: mine.id, center: schoolCenter.value, class_course: schoolCourse.value, class_students: students }), () => {
+        students.forEach((id) => { if (employees.has(id)) Object.assign(employees.get(id), { vehicle_id: null, seat: null }); });
+        mine.picked = new Set();
+        mine.id = crypto.randomUUID();
+        yards().forEach((entry) => entry.refresh());
+      });
+    });
+
+    function graduate(id) {
+      if (school.asked !== id) { school.asked = id; refreshClasses(); return; }
+      school.asked = null;
+      changeSchool(() => db.rpc('skip_class', { class_id: id }));
     }
 
     // ---- Tasks ----
@@ -6906,6 +7227,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       clearDumpsters();
       closeStaff();
       closeExtend();
+      closeSchool();
       packs.clear();
       sharedPack = null;
       browsed = [];
@@ -6945,6 +7267,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'trips', filter: 'owner_id=eq.' + id }, dumpstersChanged)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'cart_trips', filter: 'owner_id=eq.' + id }, dumpstersChanged)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'classes', filter: 'owner_id=eq.' + id }, dumpstersChanged)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'tasks', filter: 'owner_id=eq.' + id }, dumpstersChanged)
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'tasks', filter: 'owner_id=eq.' + id }, dumpstersChanged)
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'cart_trips', filter: 'owner_id=eq.' + id }, dumpstersChanged)
