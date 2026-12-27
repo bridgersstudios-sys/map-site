@@ -114,7 +114,13 @@
     .overlay .card { display: flex; max-height: 100%; overflow-y: auto; }
     #vehicle .title { display: flex; align-items: center; gap: 8px; }
     #vehicle .title > div { flex: 1; min-width: 0; }
-    #vehicle.moves .title { margin: -24px -24px 0; padding: 24px 24px 0; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+    #vehicle .card { position: relative; padding-top: 44px; }
+    #vehicle-route { position: absolute; top: 10px; left: 10px; z-index: 1; width: 36px; height: 32px; padding: 4px; }
+    #vehicle-route svg { display: block; width: 100%; height: 100%; }
+    #vehicle-route[aria-pressed="true"] { border-color: #1565e8; background: #1565e8; color: #fff; }
+    #route-note { position: fixed; top: calc(var(--note-top, 74px)); left: 50%; z-index: 1000; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px); padding: 8px 8px 8px 14px; border: 2px solid #1565e8; border-radius: 10px; background: var(--surface); font-size: 14px; font-weight: 600; transform: translateX(-50%); box-shadow: 0 2px 8px rgba(0, 0, 0, .4); }
+    #route-note button { flex: none; padding: 6px 12px; font-size: 14px; }
+    #vehicle.moves .title { margin: -44px -24px 0; padding: 44px 24px 0; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
     #vehicle.moves .card { box-shadow: 0 8px 30px rgba(0, 0, 0, .45); }
     #vehicle.moving .title { cursor: grabbing; }
     #vehicle h1 { font-size: 18px; overflow-wrap: anywhere; }
@@ -133,6 +139,7 @@
     #vehicle-seats label > span { flex: 0 0 60px; }
     #vehicle-seats select { min-width: 0; }
     #vehicle-ready { font-weight: 600; color: var(--accent); }
+    #vehicle-ready .link { display: inline; width: auto; padding: 0; border: 0; border-radius: 2px; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; }
     #vehicle-load { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
     #vehicle-ready.not { color: var(--danger); }
     #extend p { margin: 0; font-size: 14px; }
@@ -393,6 +400,7 @@
       body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; z-index: 3000; height: var(--top); background: var(--green); }
       .phone-only { display: block; }
       .wide-only, #panel-tabs .wide, #game-name { display: none; }
+      #route-note { --note-top: calc(var(--top) + 64px); left: 16px; max-width: calc(100vw - 90px); transform: none; }
 
       #search { position: fixed; top: var(--top); left: 0; right: 0; z-index: 1000; flex-wrap: nowrap; gap: 8px; padding: 8px 10px; background: none; pointer-events: none; }
       #search > * { pointer-events: auto; }
@@ -597,8 +605,11 @@
     </div>
   </div>
 
+  <div id="route-note" hidden><span></span><button type="button" class="small">Hide route</button></div>
+
   <div id="vehicle" class="overlay" role="dialog" aria-modal="true" aria-labelledby="vehicle-name" hidden>
     <div class="card">
+      <button id="vehicle-route" type="button" class="plain" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.600-6.500 10-6.500S22 12 22 12s-3.600 6.500-10 6.500S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
       <div class="title">
         <span id="vehicle-picture"></span>
         <div><h1 id="vehicle-name"></h1><p id="vehicle-type"></p></div>
@@ -1588,6 +1599,19 @@
       const ready = document.getElementById('vehicle-ready');
       const job = truckNote(vehicle.id);
       ready.textContent = job || crewNote(vehicle);
+      // The word dumpster goes to where this one is delivered or picked up.
+      const [box] = truckTrips(vehicle.id);
+      const word = ready.textContent.indexOf('dumpster');
+      if (box && customers.has(box.customer_id) && word >= 0) {
+        const text = ready.textContent;
+        const link = document.createElement('button');
+        link.type = 'button';
+        link.className = 'link';
+        link.textContent = 'dumpster';
+        link.title = customerName(customers.get(box.customer_id).customer);
+        link.addEventListener('click', () => { closeVehicle(); goToCustomer(box.customer_id); });
+        ready.replaceChildren(text.slice(0, word), link, text.slice(word + 8));
+      }
       ready.classList.toggle('not', !canGo(vehicle));
       const load = document.getElementById('vehicle-load');
       load.hidden = !kind || !kind.tons;
@@ -1602,6 +1626,11 @@
         load.replaceChildren(bar, text);
       }
       refreshStop(vehicle.id);
+      const shown = routeOf === vehicle.id;
+      vehicleRoute.disabled = !onTheRoad(vehicle.id);
+      vehicleRoute.setAttribute('aria-pressed', String(shown));
+      vehicleRoute.title = vehicleRoute.disabled ? 'This truck isn\'t on a trip right now' : shown ? 'Hide its route' : 'Show its route on the map';
+      vehicleRoute.setAttribute('aria-label', vehicleRoute.title);
       const more = document.getElementById('vehicle-more');
       more.hidden = !openTrip(vehicle.id);
       if (!more.hidden) more.textContent = kind.category === 'rear_loader' ? 'Send to more cans' : 'Send to another dumpster';
@@ -3530,6 +3559,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         marker.remove();
         truckMarkers.delete(id);
       });
+      drawTruckRoute();
     }
 
     // As plain text, because players choose the names.
@@ -4487,6 +4517,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       customers.clear();
       truckMarkers.forEach((marker) => marker.remove());
       truckMarkers.clear();
+      showTruckRoute(null);
       shownCans.forEach((marker) => marker.remove());
       shownCans.clear();
       piles = null;
@@ -6598,6 +6629,78 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       if (box) home.road = packRoad(readRoad(home.road).reverse());
       return { spot, home };
     }
+
+    // ---- A truck's route on the map ----
+
+    const routeNote = document.getElementById('route-note');
+    const vehicleRoute = document.getElementById('vehicle-route');
+    const routeLayer = L.layerGroup().addTo(map);
+    let routeOf = null; // The truck whose route is shown.
+    let routeDrawn = ''; // What was drawn, so it's only drawn again when something changes.
+
+    // The roads of the trip a truck is on: the ones behind it, and the ones it still drives. Empty when it's home.
+    function tripRoads(vehicleId) {
+      const now = serverNow();
+      const points = (road) => (typeof road === 'string' ? readRoad(road) : road.points);
+      const carts = cartsOf(vehicleId).find((trip) => trip.leg);
+      if (carts) {
+        const found = cartRoads.get(carts.id);
+        return found ? { key: `${carts.id} ${carts.leg} ${found.length}`, done: found.slice(0, carts.leg - 1).map(points), left: found.slice(carts.leg - 1).map(points) } : null;
+      }
+      const box = truckTrips(vehicleId).find((trip) => Date.parse(trip.starts_at) <= now);
+      if (box) return roads.has(box.id) ? { key: box.id + box.arrives_at, done: [], left: [roads.get(box.id).points] } : null;
+      const run = runsOf(vehicleId).find((one) => one.leg);
+      const found = run && planRoads.get(run.plan_id);
+      if (!found) return null;
+      const { main, out, back } = found;
+      const last = main.length - 1;
+      const ending = [out[last], back[last]];
+      const at = run.stop;
+      const left = run.leg === 'main' ? [...main.slice(at), ...ending]
+        : [...(run.leg === 'out' ? [out[at - 1]] : []), back[at - 1], ...(at <= last ? [...main.slice(at + 1), ...ending] : [])];
+      return { key: `${run.id} ${run.plan_id} ${run.leg} ${at}`, done: main.slice(0, at).map(points), left: left.map(points) };
+    }
+
+    function onTheRoad(vehicleId) {
+      const now = serverNow();
+      return cartsOf(vehicleId).some((trip) => trip.leg) || runsOf(vehicleId).some((run) => run.leg) || truckTrips(vehicleId).some((trip) => Date.parse(trip.starts_at) <= now);
+    }
+
+    // Runs with the trucks, once a second.
+    function drawTruckRoute() {
+      if (!routeOf) return;
+      const vehicle = findVehicle(routeOf);
+      if (!vehicle || !onTheRoad(routeOf)) { showTruckRoute(null); return; }
+      routeNote.querySelector('span').textContent = `${vehicleLabel(vehicle)}'s route`;
+      const found = tripRoads(routeOf);
+      if (!found || found.key === routeDrawn) return;
+      const first = !routeDrawn;
+      routeDrawn = found.key;
+      routeLayer.clearLayers();
+      const line = (list, options) => L.polyline(list, { interactive: false, lineJoin: 'round', ...options }).addTo(routeLayer);
+      line(found.done, { color: '#5f6a65', weight: 4, opacity: 0.7, dashArray: '2 8' });
+      line(found.left, { color: '#fff', weight: 8, opacity: 0.9 });
+      line(found.left, { color: '#1565e8', weight: 4 });
+      if (first) map.fitBounds(L.latLngBounds([...found.done, ...found.left].flat()), { padding: [60, 60], maxZoom: 17 });
+    }
+
+    function showTruckRoute(vehicleId) {
+      routeOf = vehicleId;
+      routeDrawn = '';
+      routeLayer.clearLayers();
+      routeNote.hidden = !vehicleId;
+      if (vehicleId) drawTruckRoute();
+    }
+
+    vehicleRoute.addEventListener('click', () => {
+      const id = openVehicle;
+      if (routeOf === id) { showTruckRoute(null); refreshVehicle(); return; }
+      closeVehicle();
+      map.closePopup();
+      foldPanel(true);
+      showTruckRoute(id);
+    });
+    routeNote.querySelector('button').addEventListener('click', () => showTruckRoute(null));
 
     // ---- Moving the vehicle window ----
 
