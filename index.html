@@ -464,6 +464,9 @@
       #map .leaflet-top { top: calc(var(--top) + 52px); }
       #map .leaflet-control-zoom { display: none; }
       #map.placing { touch-action: none; }
+      /* Menus on the map scroll by themselves, and always fit between the top buttons and the tabs. */
+      #map .leaflet-popup-content { max-height: calc(100vh - 280px); max-height: calc(100dvh - var(--top) - var(--bottom) - 280px); min-height: 90px; margin-top: 34px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+      .building-panel .slots { max-height: none; }
       #map .leaflet-popup-close-button { width: 40px; height: 40px; font-size: 24px; line-height: 40px; }
       #map .leaflet-bottom { bottom: calc(var(--bottom) + 57px); }
       #map .leaflet-control-attribution { font-size: 10px; }
@@ -623,7 +626,7 @@
 
   <div id="extend" class="overlay" role="dialog" aria-modal="true" aria-labelledby="extend-title" hidden>
     <div class="card">
-      <h1 id="extend-title">Expand storage</h1>
+      <h1 id="extend-title">Extensions</h1>
       <p id="extend-name"></p>
       <div id="extend-rows"></div>
       <p id="extend-message" class="form-message" role="alert"></p>
@@ -2501,6 +2504,14 @@
     });
 
     // On wide screens, popups open to the right of the panel instead of under it.
+    // Fits the menu to what's in it, and keeps it scrolled where it was.
+    function updatePopup(popup) {
+      const box = popup.getElement().querySelector('.leaflet-popup-content');
+      const { scrollTop } = box;
+      popup.update();
+      box.scrollTop = scrollTop;
+    }
+
     function besidePanel() {
       const wide = !PHONE.matches;
       return { autoPanPaddingTopLeft: wide ? [432, 10] : [10, 110], autoPanPaddingBottomRight: wide ? [64, 10] : [10, 100] };
@@ -2692,7 +2703,8 @@
         <p class="error" role="alert"></p>
         <button type="button" class="staff plain"></button>
         <button type="button" class="market">Vehicle market</button>
-        <button type="button" class="extend plain">Expand storage</button>
+        <button type="button" class="extend plain">Extensions</button>
+        <button type="button" class="unlock" hidden>Unlock roll-offs</button>
         <button type="button" class="upgrade plain"></button>
         <p class="short" hidden>You don't have enough money for this yet.</p>
         <button type="button" class="sell plain"></button>
@@ -2713,7 +2725,7 @@
 
       function resize() {
         const popup = entry.marker.getPopup();
-        if (popup && popup.isOpen()) popup.update();
+        if (popup && popup.isOpen()) updatePopup(popup);
       }
       function setRenaming(on) {
         title.hidden = on;
@@ -2806,13 +2818,14 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         [EXTENSIONS.dumpster, EXTENSIONS.can, EXTENSIONS.roll].forEach((kind, i) => {
           const label = kind.what[0].toUpperCase() + kind.what.slice(1);
           const [stored, room] = [storedIn(building.id, kind.cans).length, yardRoom(building, kind.cans)];
-          parts[i * 3].textContent = room ? `${label}: ${stored} of ${room}` : rollSpaceText(building);
+          parts[i * 3].textContent = room ? `${label}: ${stored} of ${room}` : `${label}: ${extensionLeft(building, kind) ? 'being built' : 'locked'}`;
           const bar = fillBar({ filled: Math.min(stored, room), capacity: room || 1 });
           bar.setAttribute('aria-label', `${label} stored`);
           parts[i * 3 + 1].replaceChildren(bar);
         });
         const going = Object.values(EXTENSIONS).filter((kind) => extensionLeft(building, kind)).length;
-        find('.extend').textContent = going ? `Expand storage (${going} being built)` : 'Expand storage';
+        find('.extend').textContent = going ? `Extensions (${going} being built)` : 'Extensions';
+        find('.unlock').hidden = Boolean(yardRoom(building, ROLL) || extensionLeft(building, EXTENSIONS.roll));
       }
       function refreshPrice() {
         const upgrade = UPGRADES[entry.building.type];
@@ -2850,8 +2863,11 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       });
       find('.staff').addEventListener('click', () => openStaff(entry));
       find('.extend').addEventListener('click', () => openExtend(entry));
+      find('.unlock').addEventListener('click', () => openExtend(entry, true));
       find('.teach').addEventListener('click', () => openSchool(entry.building.id));
-      element.querySelectorAll('.buy').forEach((button, i) => button.addEventListener('click', () => openShop(entry.building.id, [false, true, ROLL][i])));
+      element.querySelectorAll('.buy').forEach((button, i) => button.addEventListener('click', () => {
+        if (i === 2 && !yardRoom(entry.building, ROLL)) openExtend(entry, true); else openShop(entry.building.id, [false, true, ROLL][i]);
+      }));
       find('.market').addEventListener('click', () => openMarket(entry));
       find('.edit').addEventListener('click', () => {
         setError('');
@@ -2968,7 +2984,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         placeButton.disabled = !ready || short;
         errorText.textContent = !ready ? 'The game is still loading. Close this and try again.' : short ? 'You don\'t have enough money for this.' : '';
         preview.setIcon(item.icon);
-        if (popup.isOpen()) popup.update();
+        if (popup.isOpen()) updatePopup(popup);
       }
       nameForm.querySelector('.types').addEventListener('change', (event) => {
         if (sending) choose(chosen); else choose(buildingType(event.target.value));
@@ -2995,7 +3011,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         if (error) {
           console.error(error);
           errorText.textContent = error.message === 'Not enough money' ? 'You don\'t have enough money for this.' : 'Could not place the building. Check your connection and try again.';
-          popup.update();
+          updatePopup(popup);
           return;
         }
         const paid = buildingPrice(buildingType(type));
@@ -3366,13 +3382,14 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       return { name, kind, room, bar, note, button };
     });
 
-    function openExtend(entry) {
+    function openExtend(entry, roll) {
       extendEntry = entry;
       skipAsked = null;
       extendMessage.textContent = '';
       extendBox.hidden = false;
       refreshExtend();
-      document.getElementById('extend-close').focus();
+      document.getElementById('extend-close').focus({ preventScroll: true });
+      extendRows[roll ? 2 : 0].button.parentElement.scrollIntoView({ block: 'center' });
     }
 
     function closeExtend() {
@@ -4205,7 +4222,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const amount = document.createElement('p');
       amount.className = 'tons rolls';
       amount.append(rollSpaceText(building), yardRoom(building, ROLL) ? smallButton('Buy roll-off', true, () => openShop(building.id, ROLL))
-        : smallButton(extensionLeft(building, EXTENSIONS.roll) ? 'See extension' : 'Get extension', true, () => openExtend(buildings.get(building.id))));
+        : smallButton(extensionLeft(building, EXTENSIONS.roll) ? 'See extension' : 'Get extension', true, () => openExtend(buildings.get(building.id), true)));
       const list = document.createElement('ul');
       list.append(...rollSizes().filter((size) => here.some((one) => one.size === size.yards)).map((size) => {
         const same = here.filter((one) => one.size === size.yards);
@@ -4807,8 +4824,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const thing = roll ? 'roll-off' : shopCans ? 'trash can' : 'dumpster';
       document.getElementById('shop-room').textContent = room > 0
         ? `${building.name} has room for ${room} more ${room === 1 ? thing : thing + 's'}.`
-        : roll && !yardRoom(building, ROLL) ? `${building.name} needs its first roll-off extension before you can buy roll-offs. Click Expand storage in the building's details.`
-        : `${building.name} has no room. Each ${shopCans === true ? 'extra ' : ''}vehicle slot gives room for ${roll ? '1 roll-off' : shopCans ? '10 more trash cans' : `${DUMPSTERS_PER_SLOT} dumpsters`}. You can also expand its storage in the building's details.`;
+        : roll && !yardRoom(building, ROLL) ? `${building.name} needs its first roll-off extension before you can buy roll-offs. Click Unlock roll-offs in the building's details.`
+        : `${building.name} has no room. Each ${shopCans === true ? 'extra ' : ''}vehicle slot gives room for ${roll ? '1 roll-off' : shopCans ? '10 more trash cans' : `${DUMPSTERS_PER_SLOT} dumpsters`}. You can also order an extension in the building's details.`;
       document.getElementById('shop-list').replaceChildren(...(roll ? rollSizes() : dumpsterSizes.filter((size) => !size.yards === shopCans)).map((size) => {
         const row = document.createElement('li');
         row.innerHTML = (roll ? ROLL_SVG : shopCans ? CAN_SVG : DUMPSTER_SVG) + '<div></div><button type="button">Buy</button>';
@@ -7505,7 +7522,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const trucks = vehiclesIn(building.id).map((one) => vehicleType(one.type)).filter((kind) => kind && kind.category === 'roll_off');
       const fits = mine.some((one) => trucks.some((kind) => (kind.roll_off_sizes || []).some((size) => size.yards === one.size)));
       return [
-        extensionsDone(building, EXTENSIONS.roll) ? '' : 'a finished roll-off extension (Expand storage)',
+        extensionsDone(building, EXTENSIONS.roll) ? '' : 'a finished roll-off extension (Unlock roll-offs in its details)',
         mine.length ? '' : 'a roll-off container',
         !trucks.length ? 'a roll-off truck' : mine.length && !fits ? 'a truck that fits the containers it has' : '',
         employeesIn(building.id).some((person) => !missingSkills(person, { category: 'roll_off' }).length) ? '' : 'an employee with a CDL B and the Roll-off class'
