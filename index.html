@@ -392,6 +392,12 @@
     #route-box select { min-width: 0; }
     #route-box #route-count { font-weight: 600; }
     #route-schedule { display: flex; flex-direction: column; gap: 12px; }
+    #route-kind { display: flex; gap: 8px; }
+    #route-kind button { flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; }
+    #route-kind button[aria-pressed="false"] { background: var(--surface); color: var(--accent); }
+    #route-kind small { font-size: 12px; font-weight: 400; }
+    #route-box #route-best { flex-direction: row; align-items: center; gap: 8px; }
+    #route-best input { width: 18px; height: 18px; margin: 0; }
     #route-days, #route-tools { display: flex; flex-wrap: wrap; gap: 6px; }
     #route-box #route-days label { position: relative; flex: 1; align-items: center; padding: 8px 2px; border: 2px solid var(--line); border-radius: 8px; cursor: pointer; }
     #route-days label:has(:checked) { border-color: var(--edge); background: var(--green); color: #fff; }
@@ -796,6 +802,10 @@
   <div id="route-box" class="overlay" role="dialog" aria-modal="true" aria-labelledby="route-title" hidden>
     <form id="route-form" class="card" novalidate>
       <h1 id="route-title"></h1>
+      <div id="route-kind" role="group" aria-label="Kind of route">
+        <button type="button" data-kind="commercial"><span>Commercial</span><small>Dumpsters, front loader</small></button>
+        <button type="button" data-kind="residential"><span>Residential</span><small>Trash cans, rear loader</small></button>
+      </div>
       <div id="route-schedule">
         <label>Name <input id="route-name" type="text" maxlength="60"></label>
         <label>Leaves at <input id="route-time" type="time"></label>
@@ -810,6 +820,7 @@
         <button id="route-all" type="button" class="plain">Add all</button>
         <button id="route-sort" type="button" class="plain">Shorten the drive</button>
       </div>
+      <label id="route-best"><input type="checkbox"> Put the stops in the fastest order</label>
       <ul id="route-stops"></ul>
       <p id="route-info"></p>
       <p id="route-message" class="form-message" role="alert"></p>
@@ -4875,6 +4886,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     const routeBox = document.getElementById('route-box');
     const routeMessage = document.getElementById('route-message');
     const routeTruck = document.getElementById('route-truck');
+    const routeBest = document.querySelector('#route-best input');
     const routeDump = document.getElementById('route-dump');
     const routeName = document.getElementById('route-name');
     const routeTime = document.getElementById('route-time');
@@ -5112,23 +5124,46 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     // ---- The best order for cans ----
 
-    const MAX_CANS = 150; // The database checks this too, in store_plan.
+    const MAX_CANS = 300; // The database checks this too, in store_plan.
     const TABLE_SPOTS = 100; // The most spots the directions service compares at once.
 
     // Driving seconds from every spot to every other one.
-    async function driveTable(spots) {
-      if (spots.length <= TABLE_SPOTS) {
-        const path = spots.map((one) => `${one.lng.toFixed(6)},${one.lat.toFixed(6)}`).join(';');
-        for (const server of ROAD_SERVERS) {
-          try {
-            const answer = await (await fetch(`${server}/table/v1/driving/${path}?annotations=duration`)).json();
-            if (answer.code === 'Ok') return answer.durations.map((row) => row.map((value) => value ?? 1e6));
-          } catch (error) {
-            console.error(error);
-          }
+    // Seconds from every spot to every other one, or nothing without an answer.
+    async function askTable(spots) {
+      const path = spots.map((one) => `${one.lng.toFixed(6)},${one.lat.toFixed(6)}`).join(';');
+      for (const server of ROAD_SERVERS) {
+        try {
+          const answer = await (await fetch(`${server}/table/v1/driving/${path}?annotations=duration`)).json();
+          if (answer.code === 'Ok') return answer.durations.map((row) => row.map((value) => value ?? 1e6));
+        } catch (error) {
+          console.error(error);
         }
       }
-      // Too many spots, or no answer: go by distance instead.
+      return null;
+    }
+
+    async function driveTable(spots) {
+      if (spots.length <= TABLE_SPOTS) {
+        const found = await askTable(spots);
+        if (found) return found;
+      } else {
+        // More spots go in parts of 50, and two parts at a time are compared. About one question a second, to go easy on the free service.
+        const half = TABLE_SPOTS / 2;
+        const parts = Array.from({ length: Math.ceil(spots.length / half) }, (_, i) => i * half);
+        const times = spots.map(() => []);
+        let missing = false;
+        for (let a = 0; a < parts.length && !missing; a += 1) {
+          for (let b = a + 1; b < parts.length && !missing; b += 1) {
+            if (a || b > 1) await new Promise((done) => { setTimeout(done, 1000); });
+            const both = [parts[a], parts[b]].flatMap((from) => spots.slice(from, from + half).map((_, i) => from + i));
+            const found = await askTable(both.map((i) => spots[i]));
+            missing = !found;
+            if (found) both.forEach((from, i) => both.forEach((to, j) => { times[from][to] = found[i][j]; }));
+          }
+        }
+        if (!missing) return times;
+      }
+      // No answer: go by distance instead.
       return spots.map((a) => spots.map((b) => apart(a, b) / 8));
     }
 
@@ -5146,7 +5181,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         path.push(next);
       }
       path.push(end);
-      const stopAt = performance.now() + 400;
+      const stopAt = performance.now() + 400 + 8 * end; // Longer routes get more time to improve.
       for (let better = true; better && performance.now() < stopAt;) {
         better = false;
         // How long the path takes up to each stop, forward and backward. Streets can be one-way.
@@ -5245,14 +5280,9 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     function canRows() {
       const rows = groups.map((group) => [group, groupMembers(group.id)]).filter(([, ids]) => ids.length)
         .map(([group, ids]) => pickRow(ids, `${group.name} (${ids.length} ${ids.length === 1 ? 'can' : 'cans'})`, () => pickCans(ids)));
-      const loose = homesOnly().filter((one) => !groupNames.has(one.group_id));
-      rows.push(...loose.slice(0, 100).map((one) => pickRow([one.id], one.address, () => pickCans([one.id]))));
-      if (loose.length > 100) {
-        const more = document.createElement('li');
-        more.className = 'more';
-        more.textContent = `${loose.length - 100} more cans have no group. Pick those on the map, or group them first.`;
-        rows.push(more);
-      }
+      // Cans are only listed by group. One by one goes on the map.
+      const loose = homesOnly().filter((one) => !groupNames.has(one.group_id)).map((one) => one.id);
+      if (loose.length) rows.push(pickRow(loose, `Not in a group (${loose.length} ${loose.length === 1 ? 'can' : 'cans'})`, () => pickCans(loose)));
       return rows;
     }
 
@@ -5316,18 +5346,18 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     }
 
     // Every road the truck could need: stop to stop, and from each stop to the landfill and on to the next one.
-    async function makePlan(yard, dump, picked, { kind, groups: streets } = { kind: 'commercial', groups: [] }) {
-      const stops = kind === 'residential' ? await sortStops(yard, dump, picked) : picked;
+    async function makePlan(yard, dump, picked, { kind, groups: streets, sorted } = { kind: 'commercial', groups: [] }) {
+      const stops = kind === 'residential' || sorted ? await sortStops(yard, dump, picked) : picked;
       const people = stops.map((id) => customers.get(id).customer);
       const straight = await findLegs([yard, ...people]);
       const around = await findLegs([...people.flatMap((one) => [one, dump]), yard], kind === 'residential' ? 15 : 5);
       const lists = { main: straight, out: around.filter((_, i) => i % 2 === 0), back: around.filter((_, i) => i % 2 === 1) };
       const take = (key) => Object.fromEntries(Object.entries(lists).map(([name, legs]) => [name, legs.map((leg) => leg[key])]));
-      return { id: crypto.randomUUID(), yard_id: yard.id, landfill_id: dump.id, kind, groups: streets, stops, seconds: take('seconds'), roads: take('road') };
+      return { id: crypto.randomUUID(), yard_id: yard.id, landfill_id: dump.id, kind, groups: streets, sorted: kind === 'residential' || Boolean(sorted), stops, seconds: take('seconds'), roads: take('road') };
     }
 
     // More stops for a truck that's out. They come after the ones it has left. When it has none, it goes there from where it is now.
-    async function moreStops(run, picked) {
+    async function moreStops(run, picked, sorted) {
       const plan = plans.get(run.plan_id);
       const dump = buildings.get(plan.landfill_id).building;
       const yard = buildings.get(plan.yard_id).building;
@@ -5340,7 +5370,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         const { lat, lng } = L.latLng(marker.drive ? truckSpot(marker.drive, serverNow()).spot : marker.getLatLng());
         start = spot = { lat, lng };
       }
-      const stops = plan.kind === 'residential' ? await sortStops(start, dump, picked) : picked;
+      const stops = plan.kind === 'residential' || sorted ? await sortStops(start, dump, picked) : picked;
       const people = stops.map((id) => customers.get(id).customer);
       const main = await findLegs([start, ...people]);
       const around = await findLegs([dump, ...people.flatMap((one) => [one, dump]), yard], plan.kind === 'residential' ? 15 : 5);
@@ -5359,7 +5389,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         if (!fresh.length) return db.rpc('dumpster_state'); // They are all in it already, maybe from a try whose answer got lost.
         const key = [run.plan_id, run.leg, run.stop, ...fresh].join();
         if (!mine.more || mine.moreKey !== key || mine.more.spot) {
-          mine.more = await moreStops(run, fresh);
+          mine.more = await moreStops(run, fresh, mine.sorted);
           mine.moreKey = key;
         }
         if (player !== playerId) return { error: { message: '' } };
@@ -5414,10 +5444,13 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       return [...buildings.values()].map(({ building }) => building).filter(({ type }) => type === 'landfill');
     }
 
-    function openRoute(mode, { route = null, stops = [], kind = 'commercial', truck = null, from = null, assign = false } = {}) {
+    function openRoute(mode, { route = null, stops = [], kind = 'commercial', truck = null, from = null, assign = false, choose = false } = {}) {
       const plan = (route || from) && plans.get((route || from).plan_id);
-      draft = { mode, route, assign, kind: plan ? plan.kind : kind, id: route ? route.id : crypto.randomUUID(), stops: plan ? plan.stops.filter((id) => customers.has(id)) : stops, plan: null, busy: false, asked: false };
+      draft = { mode, route, assign, kind: plan ? plan.kind : kind, id: route ? route.id : crypto.randomUUID(), stops: plan ? plan.stops.filter((id) => customers.has(id)) : stops, plan: null, busy: false, asked: false, choose };
       const saved = mode === 'route';
+      document.getElementById('route-kind').hidden = !choose;
+      document.querySelectorAll('#route-kind button').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.kind === draft.kind)));
+      routeBest.checked = !plan || plan.sorted !== false;
       document.getElementById('route-title').textContent = assign ? `Truck for ${route.name}` : from ? `Send a truck: ${from.name}` : !saved ? 'Send a truck now' : route ? 'Edit route' : 'New route';
       document.getElementById('route-schedule').hidden = !saved || assign;
       routeDelete.hidden = !route || assign;
@@ -5512,7 +5545,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         const waiting = !dumpstersAt(id).some((one) => one.filling_since);
         button.type = 'button';
         button.setAttribute('aria-pressed', String(at >= 0));
-        number.textContent = at >= 0 ? at + 1 : '+';
+        number.textContent = at < 0 ? '+' : routeBest.checked ? '✓' : at + 1;
         name.textContent = customerName(customers.get(id).customer);
         level.textContent = waiting ? 'on its way' : Math.floor(customerLevel(id) * 100) + '%';
         button.append(number, name, level);
@@ -5521,14 +5554,16 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         return row;
       })));
       document.getElementById('route-count').textContent = cans ? (people.length
-        ? `${draft.stops.length} ${draft.stops.length === 1 ? 'can' : 'cans'} picked. You can pick up to ${MAX_CANS}.` : 'You have no homes with trash cans yet.')
+        ? `${draft.stops.length} ${draft.stops.length === 1 ? 'can' : 'cans'} picked, up to ${MAX_CANS}. Pick groups here, or single cans on the map.` : 'You have no homes with trash cans yet.')
         : people.length
-        ? `Stops, in order: ${draft.stops.length} of ${Math.min(people.length, MAX_STOPS)} picked` : 'You have no dumpster customers yet.';
+        ? `${routeBest.checked ? 'Stops' : 'Stops, in order'}: ${draft.stops.length} of ${Math.min(people.length, MAX_STOPS)} picked` : 'You have no dumpster customers yet.';
       document.getElementById('route-tools').hidden = !people.length || draft.assign;
-      document.getElementById('route-sort').hidden = cans; // Cans are always put in the best order.
       const vehicle = findVehicle(routeTruck.value);
       const trip = draft.mode === 'now' && vehicle && openTrip(vehicle.id);
       const fresh = trip ? newStops(trip) : draft.stops;
+      // Cans are always put in the best order.
+      document.getElementById('route-best').hidden = cans || draft.assign || !people.length;
+      document.getElementById('route-sort').hidden = cans || routeBest.checked;
       routeDump.parentElement.hidden = Boolean(trip) || draft.assign; // It keeps the landfill it already has.
       const lbs = fresh.flatMap(dumpstersAt).filter((one) => one.filling_since).reduce((sum, one) => sum + Math.floor(fullness(one) * dumpsterSize(one.size).max_lbs), 0);
       document.getElementById('route-info').textContent = !vehicle && draft.mode === 'now' ? `You need a ${cans ? 'rear' : 'front'} loader with its crew.`
@@ -5536,7 +5571,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         : !vehicle ? `${!fresh.length ? (cans ? 'Pick at least one can or group. ' : 'Pick at least one stop. ') : ''}A ${cans ? 'rear' : 'front'} loader from any Yard can be assigned now or later. The route won't leave without one.`
         : trip ? tripText(trip, vehicle, fresh, lbs)
         : draft.stops.length ? `About ${lbs < 2000 ? tons(lbs) + ' lbs' : tons(lbs / 2000) + (tons(lbs / 2000) === '1' ? ' ton' : ' tons')} there right now. This truck holds ${tons(truckRoom(vehicle) / 2000)} tons, goes to the landfill when it's full, and unloads there before it goes home. Unloading takes ${minutes(STOP_TIMES.landfill)}${cans ? '' : `, and each dumpster takes ${minutes(STOP_TIMES.dumpster)}`}.` + (cans ? ` The best order is worked out for you. ${crewText(vehicle)}` : '') : cans ? 'Pick at least one can or group.' : 'Pick at least one stop.';
-      routeSave.textContent = draft.busy ? (cans ? 'Planning the best route...' : 'Finding the way...') : trip ? 'Add to its trip' : draft.mode === 'now' ? 'Send the truck' : draft.assign ? 'Save truck' : 'Save route';
+      routeSave.textContent = draft.busy ? (cans || routeBest.checked ? 'Planning the best route...' : 'Finding the way...') : trip ? 'Add to its trip' : draft.mode === 'now' ? 'Send the truck' : draft.assign ? 'Save truck' : 'Save route';
       routeSave.disabled = draft.busy || (!vehicle && draft.mode === 'now') || !routeDump.value || !fresh.length;
       routeDelete.textContent = draft.asked ? 'Click again to delete this route' : 'Delete route';
       routeDelete.disabled = draft.busy;
@@ -5598,7 +5633,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         const at = picking && draft ? draft.stops.indexOf(id) : -1;
         const element = marker.getElement();
         if (!element) return;
-        if (at >= 0 && draft.kind === 'commercial') element.dataset.pick = at + 1; else delete element.dataset.pick;
+        if (at >= 0 && draft.kind === 'commercial') element.dataset.pick = routeBest.checked ? '✓' : at + 1; else delete element.dataset.pick;
       });
       markCans();
       document.getElementById('pick-note').querySelector('span').textContent =
@@ -5620,8 +5655,22 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       if (draft) refreshRoute(); else markPicks();
     }
 
-    document.getElementById('send-truck').addEventListener('click', () => openRoute('now', { kind: shownRoutes }));
-    document.getElementById('new-route').addEventListener('click', () => openRoute('route', { kind: shownRoutes }));
+    document.getElementById('send-truck').addEventListener('click', () => openRoute('now', { kind: shownRoutes, choose: true }));
+    document.getElementById('new-route').addEventListener('click', () => openRoute('route', { kind: shownRoutes, choose: true }));
+    // Switching keeps the name and times, and what was picked for the other kind.
+    document.getElementById('route-kind').addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (!button || draft.busy || button.dataset.kind === draft.kind) return;
+      const { mode, kind, stops, other = [] } = draft;
+      const kept = [routeName.value, routeTime.value, [...document.querySelectorAll('#route-days input')].map((box) => box.checked)];
+      openRoute(mode, { kind: button.dataset.kind, stops: other, choose: true });
+      draft.other = stops;
+      draft.first = kind === draft.kind ? draft.first : '';
+      [routeName.value, routeTime.value] = kept;
+      document.querySelectorAll('#route-days input').forEach((box, i) => { box.checked = kept[2][i]; });
+      button.focus();
+    });
+    routeBest.addEventListener('change', refreshRoute);
     document.getElementById('route-cancel').addEventListener('click', closeRoute);
     document.getElementById('route-pick').addEventListener('click', () => setPicking(true));
     document.getElementById('pick-done').addEventListener('click', () => setPicking(false));
@@ -5686,15 +5735,17 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       try {
         // New roads are only needed when the truck will drive somewhere different.
         const cans = mine.kind === 'residential';
+        const sorted = cans || routeBest.checked;
         const picked = new Set(mine.stops);
         const streets = cans ? groups.map((group) => group.id).filter((id) => { const all = groupMembers(id); return all.length && all.every((one) => picked.has(one)); }) : [];
-        // The order of cans is worked out here, so only which ones matters.
-        const keyOf = (home, to, stops, some) => [home, to, ...(cans ? [...stops].sort() : stops), ...[...some].sort()].join();
+        // When the best order is worked out here, only which stops matters.
+        const keyOf = (home, to, stops, some) => [home, to, ...(sorted ? [...stops].sort() : stops), ...[...some].sort()].join() + sorted;
         const key = keyOf(yard ? yard.id : null, dump.id, mine.stops, streets);
         const before = mine.route && plans.get(mine.route.plan_id);
         const same = trip || before && keyOf(before.yard_id, before.landfill_id, before.stops, before.groups) === key;
+        mine.sorted = sorted;
         if (!same && (!mine.plan || mine.planKey !== key)) {
-          mine.plan = await makePlan(yard || dump, dump, [...mine.stops], { kind: mine.kind, groups: streets });
+          mine.plan = await makePlan(yard || dump, dump, [...mine.stops], { kind: mine.kind, groups: streets, sorted });
           if (!yard) mine.plan.yard_id = null;
           mine.planKey = key;
         }
