@@ -2806,8 +2806,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         [EXTENSIONS.dumpster, EXTENSIONS.can, EXTENSIONS.roll].forEach((kind, i) => {
           const label = kind.what[0].toUpperCase() + kind.what.slice(1);
           const [stored, room] = [storedIn(building.id, kind.cans).length, yardRoom(building, kind.cans)];
-          parts[i * 3].textContent = `${label}: ${stored} of ${room}`;
-          const bar = fillBar({ filled: Math.min(stored, room), capacity: room });
+          parts[i * 3].textContent = room ? `${label}: ${stored} of ${room}` : rollSpaceText(building);
+          const bar = fillBar({ filled: Math.min(stored, room), capacity: room || 1 });
           bar.setAttribute('aria-label', `${label} stored`);
           parts[i * 3 + 1].replaceChildren(bar);
         });
@@ -3388,14 +3388,16 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         const level = building[kind.level] || 0;
         const left = extensionLeft(building, kind);
         if (!left && skipAsked === name) skipAsked = null;
-        room.textContent = `${storedIn(building.id, kind.cans).length} of ${yardRoom(building, kind.cans)} ${kind.what} stored. ${extensionsDone(building, kind)} of ${MAX_EXTENSIONS} extensions built.`;
+        const first = kind.cans === ROLL && !yardRoom(building, ROLL);
+        const opens = building.slots + 1;
+        room.textContent = first ? rollSpaceText(building) : `${storedIn(building.id, kind.cans).length} of ${yardRoom(building, kind.cans)} ${kind.what} stored. ${extensionsDone(building, kind)} of ${MAX_EXTENSIONS} extensions built.`;
         bar.hidden = !left;
         if (left) {
           const price = skipPrice(building, kind);
           const whole = fillBar({ filled: 1 - left / (kind.seconds * level * 1000), capacity: 1 });
           whole.setAttribute('aria-label', 'Building');
           bar.replaceChildren(whole);
-          note.textContent = `Building room for ${kind.adds} more. Done ${clock(Date.parse(building[kind.ready]))}, ${howLong(left / 1000)} left.`;
+          note.textContent = `${first ? 'Building the roll-off area' : `Building room for ${kind.adds} more`}. Done ${clock(Date.parse(building[kind.ready]))}, ${howLong(left / 1000)} left.`;
           button.textContent = skipAsked === name ? `Click again to pay ${formatMoney(price)}` : `Skip the wait: ${formatMoney(price)}`;
           button.className = 'plain';
           button.disabled = extendBusy || !account || account.money < price;
@@ -3406,7 +3408,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         } else {
           const price = kind.price * (level + 1);
           const short = !account || account.money < price;
-          note.textContent = `Room for ${kind.adds} more. Takes ${howLong(kind.seconds * (level + 1))}, and goes on while the game is closed.${short ? ' You don\'t have enough money for this yet.' : ''}`;
+          note.textContent = `${first ? `Opens a roll-off area with room for ${opens}. After that, customers start asking for roll-offs` : `Room for ${kind.adds} more`}. Takes ${howLong(kind.seconds * (level + 1))}, and goes on while the game is closed.${short ? ' You don\'t have enough money for this yet.' : ''}`;
           button.textContent = `Order for ${formatMoney(price)}`;
           button.className = '';
           button.disabled = extendBusy || short;
@@ -3445,6 +3447,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       setAccount({ money });
       refreshShop();
       refreshExtend();
+      refreshOwned();
+      findRollSpots();
     }
     document.getElementById('extend-close').addEventListener('click', closeExtend);
 
@@ -3462,7 +3466,10 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     }
 
     function yardRoom(building, cans) {
-      if (cans === ROLL) return building.slots + extensionsDone(building, EXTENSIONS.roll);
+      if (cans === ROLL) { // None before the first extension is finished.
+        const done = extensionsDone(building, EXTENSIONS.roll);
+        return done ? building.slots + done : 0;
+      }
       const kind = EXTENSIONS[cans ? 'can' : 'dumpster'];
       return (cans ? 5 + 10 * building.slots : building.slots * DUMPSTERS_PER_SLOT) + kind.adds * extensionsDone(building, kind);
     }
@@ -4181,8 +4188,14 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     function rollSpaceText(building) {
       const all = storedIn(building.id, ROLL);
+      const room = yardRoom(building, ROLL);
+      if (!room) {
+        const kind = EXTENSIONS.roll;
+        const kept = all.length ? ` ${all.length} ${all.length === 1 ? 'is' : 'are'} here, waiting for it.` : '';
+        return (extensionLeft(building, kind) ? `Roll-offs: extension done ${clock(Date.parse(building[kind.ready]))}.` : 'Roll-offs: needs the extension first.') + kept;
+      }
       const out = all.filter((one) => one.status !== 'yard').length;
-      return `${all.length} of ${yardRoom(building, ROLL)} roll-off spaces used${out ? `, ${out} out` : ''}`;
+      return `${all.length} of ${room} roll-off spaces used${out ? `, ${out} out` : ''}`;
     }
 
     // A Yard's roll-offs, under its dumpsters.
@@ -4191,7 +4204,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const here = all.filter((one) => one.status === 'yard');
       const amount = document.createElement('p');
       amount.className = 'tons rolls';
-      amount.append(rollSpaceText(building), smallButton('Buy roll-off', true, () => openShop(building.id, ROLL)));
+      amount.append(rollSpaceText(building), yardRoom(building, ROLL) ? smallButton('Buy roll-off', true, () => openShop(building.id, ROLL))
+        : smallButton(extensionLeft(building, EXTENSIONS.roll) ? 'See extension' : 'Get extension', true, () => openExtend(buildings.get(building.id))));
       const list = document.createElement('ul');
       list.append(...rollSizes().filter((size) => here.some((one) => one.size === size.yards)).map((size) => {
         const same = here.filter((one) => one.size === size.yards);
@@ -4793,6 +4807,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const thing = roll ? 'roll-off' : shopCans ? 'trash can' : 'dumpster';
       document.getElementById('shop-room').textContent = room > 0
         ? `${building.name} has room for ${room} more ${room === 1 ? thing : thing + 's'}.`
+        : roll && !yardRoom(building, ROLL) ? `${building.name} needs its first roll-off extension before you can buy roll-offs. Click Expand storage in the building's details.`
         : `${building.name} has no room. Each ${shopCans === true ? 'extra ' : ''}vehicle slot gives room for ${roll ? '1 roll-off' : shopCans ? '10 more trash cans' : `${DUMPSTERS_PER_SLOT} dumpsters`}. You can also expand its storage in the building's details.`;
       document.getElementById('shop-list').replaceChildren(...(roll ? rollSizes() : dumpsterSizes.filter((size) => !size.yards === shopCans)).map((size) => {
         const row = document.createElement('li');
@@ -4872,7 +4887,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       if (player !== playerId) return;
       if (error) {
         console.error(error);
-        const reasons = { 'Not enough money': 'You don\'t have enough money.', 'No room in yard': 'There isn\'t enough room in this Yard.' };
+        const reasons = { 'Not enough money': 'You don\'t have enough money.', 'No room in yard': 'There isn\'t enough room in this Yard.', 'Extension needed': 'This Yard needs its first roll-off extension.' };
         shopMessage.textContent = reasons[error.message] || 'Could not buy it. Try again.';
         refreshShop();
         return;
@@ -7693,7 +7708,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     async function findRollSpots() {
       if (findingSpots || Date.now() < spotsAgain) return;
-      const next = yards().find(({ building }) => extensionsDone(building, EXTENSIONS.roll) > 0 && storedIn(building.id, ROLL).length && (rollSpots[building.id] || 0) < ROLL_KEEP / 2);
+      const next = yards().find(({ building }) => building.rolloff_level > 0 && storedIn(building.id, ROLL).length && (rollSpots[building.id] || 0) < ROLL_KEEP / 2);
       if (!next) return;
       const player = playerId;
       const yard = next.building;
