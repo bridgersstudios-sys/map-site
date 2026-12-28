@@ -5440,6 +5440,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     }
 
     // When a customer leaves, or a picked group gets more cans, the route needs new roads.
+    let mendTimer;
     async function mendRoutes() {
       const player = playerId;
       for (const route of routes) {
@@ -5451,10 +5452,14 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         if (left.length === plan.stops.length && !fresh.length) continue;
         const dump = buildings.get(plan.landfill_id);
         const yard = plan.yard_id ? buildings.get(plan.yard_id) : dump; // Without a truck it has no Yard.
-        if (!yard || !dump) continue; // Still loading. The next update tries again.
+        if (!yard || !dump) { // The map is still loading.
+          clearTimeout(mendTimer);
+          mendTimer = setTimeout(mendRoutes, 3000);
+          continue;
+        }
         mended.add(route.plan_id);
         try {
-          const better = await makePlan(yard.building, dump.building, [...left, ...fresh], { kind: plan.kind, groups: streets });
+          const better = await makePlan(yard.building, dump.building, [...left, ...fresh], { kind: plan.kind, groups: streets, sorted: plan.sorted !== false });
           better.yard_id = plan.yard_id;
           if (player !== playerId) return;
           const { data, error } = await db.rpc('save_route', { route_id: route.id, route_name: route.name, truck_id: route.vehicle_id, leaves: route.leaves_at, on_days: route.days, plan: better });
@@ -5833,6 +5838,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       runs = [];
       planRoads.clear();
       mended.clear();
+      clearTimeout(mendTimer);
       shownRoutes = 'commercial';
       refreshRouteCount();
     }
