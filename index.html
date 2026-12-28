@@ -5124,11 +5124,11 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     // ---- The best order for cans ----
 
-    const MAX_CANS = 300; // The database checks this too, in store_plan.
+    const MAX_CANS = 800; // The database checks this too, in store_plan.
     const TABLE_SPOTS = 100; // The most spots the directions service compares at once.
+    const MAX_TABLES = 36; // How often it's asked for one route, about once a second.
 
-    // Driving seconds from every spot to every other one.
-    // Seconds from every spot to every other one, or nothing without an answer.
+    // Driving seconds from every spot to every other one, or nothing without an answer.
     async function askTable(spots) {
       const path = spots.map((one) => `${one.lng.toFixed(6)},${one.lat.toFixed(6)}`).join(';');
       for (const server of ROAD_SERVERS) {
@@ -5142,24 +5142,44 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       return null;
     }
 
+    // Splits spots into parts of up to 50 that are close together.
+    function spotParts(spots, list) {
+      const half = TABLE_SPOTS / 2;
+      if (list.length <= half) return [list];
+      const wide = (key, scale) => { const all = list.map((i) => spots[i][key]); return (Math.max(...all) - Math.min(...all)) * scale; };
+      const key = wide('lat', 1) > wide('lng', Math.cos(spots[list[0]].lat * Math.PI / 180)) ? 'lat' : 'lng';
+      const sorted = [...list].sort((a, b) => spots[a][key] - spots[b][key]);
+      const middle = Math.ceil(list.length / 2 / half) * half;
+      return [...spotParts(spots, sorted.slice(0, middle)), ...spotParts(spots, sorted.slice(middle))];
+    }
+
+    // Which parts to compare: all of them, or for long routes the closest 4 of each part first, and then the closest ones left.
+    function partPairs(spots, parts) {
+      const gap = (a, b) => Math.min(...parts[a].map((i) => Math.min(...parts[b].map((j) => apart(spots[i], spots[j])))));
+      const pairs = parts.flatMap((_, a) => parts.slice(a + 1).map((_, i) => [a, a + 1 + i])).map((pair) => ({ pair, far: gap(...pair) })).sort((a, b) => a.far - b.far);
+      if (pairs.length <= MAX_TABLES) return pairs.map(({ pair }) => pair);
+      const first = new Set(parts.flatMap((_, a) => pairs.filter(({ pair }) => pair.includes(a)).slice(0, 4)));
+      pairs.forEach((one) => { if (first.size < MAX_TABLES) first.add(one); });
+      return [...first].map(({ pair }) => pair);
+    }
+
     async function driveTable(spots) {
       if (spots.length <= TABLE_SPOTS) {
         const found = await askTable(spots);
         if (found) return found;
       } else {
-        // More spots go in parts of 50, and two parts at a time are compared. About one question a second, to go easy on the free service.
-        const half = TABLE_SPOTS / 2;
-        const parts = Array.from({ length: Math.ceil(spots.length / half) }, (_, i) => i * half);
-        const times = spots.map(() => []);
+        // More spots go in parts of up to 50 that are close together, and two parts at a time are compared.
+        // Very long routes only compare the parts closest to each other. The rest goes by distance, and counts as slow.
+        const parts = spotParts(spots, spots.map((_, i) => i));
+        const times = spots.map((a) => spots.map((b) => apart(a, b) / 5));
         let missing = false;
-        for (let a = 0; a < parts.length && !missing; a += 1) {
-          for (let b = a + 1; b < parts.length && !missing; b += 1) {
-            if (a || b > 1) await new Promise((done) => { setTimeout(done, 1000); });
-            const both = [parts[a], parts[b]].flatMap((from) => spots.slice(from, from + half).map((_, i) => from + i));
-            const found = await askTable(both.map((i) => spots[i]));
-            missing = !found;
-            if (found) both.forEach((from, i) => both.forEach((to, j) => { times[from][to] = found[i][j]; }));
-          }
+        for (const [n, pair] of partPairs(spots, parts).entries()) {
+          if (n) await new Promise((done) => { setTimeout(done, 1000); });
+          const both = pair.flatMap((part) => parts[part]);
+          const found = await askTable(both.map((i) => spots[i]));
+          missing = !found;
+          if (missing) break;
+          both.forEach((from, i) => both.forEach((to, j) => { times[from][to] = found[i][j]; }));
         }
         if (!missing) return times;
       }
@@ -5169,7 +5189,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     // Finds a short way from the first spot, through all of them, to the last spot. It starts by always going to
     // the closest one left, and then keeps improving: turning a stretch around, or moving a few stops elsewhere.
-    function bestOrder(time) {
+    async function bestOrder(time) {
       const end = time.length - 1;
       const left = new Set(Array.from({ length: end - 1 }, (_, i) => i + 1));
       let path = [0];
@@ -5181,40 +5201,53 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         path.push(next);
       }
       path.push(end);
-      const stopAt = performance.now() + 400 + 8 * end; // Longer routes get more time to improve.
-      for (let better = true; better && performance.now() < stopAt;) {
-        better = false;
-        // How long the path takes up to each stop, forward and backward. Streets can be one-way.
-        const there = [0];
-        const back = [0];
-        for (let i = 1; i <= end; i += 1) {
+      // How long the path takes up to each stop, forward and backward. Streets can be one-way.
+      const there = [0];
+      const back = [0];
+      const measureFrom = (first) => {
+        for (let i = Math.max(1, first); i <= end; i += 1) {
           there[i] = there[i - 1] + time[path[i - 1]][path[i]];
           back[i] = back[i - 1] + time[path[i]][path[i - 1]];
         }
-        search: for (let i = 1; i < end; i += 1) {
-          for (let j = i; j < end; j += 1) {
-            const [a, b, c, d] = [path[i - 1], path[i], path[j], path[j + 1]];
-            const now = time[a][b] + there[j] - there[i] + time[c][d];
-            if (j > i && time[a][c] + back[j] - back[i] + time[b][d] < now - 0.01) {
-              path = [...path.slice(0, i), ...path.slice(i, j + 1).reverse(), ...path.slice(j + 1)];
-              better = true;
-              break search;
+      };
+      // Looks for something better that starts at stop i.
+      const improve = (i) => {
+        for (let j = i; j < end; j += 1) {
+          const [a, b, c, d] = [path[i - 1], path[i], path[j], path[j + 1]];
+          const now = time[a][b] + there[j] - there[i] + time[c][d];
+          if (j > i && time[a][c] + back[j] - back[i] + time[b][d] < now - 0.01) {
+            path = [...path.slice(0, i), ...path.slice(i, j + 1).reverse(), ...path.slice(j + 1)];
+            measureFrom(i);
+            return true;
+          }
+          if (j - i > 2) continue;
+          const saved = time[a][b] + time[c][d] - time[a][d];
+          if (saved <= 0.01) continue;
+          for (let k = 0; k < end; k += 1) {
+            if (k >= i - 1 && k <= j) continue;
+            const [e, f] = [path[k], path[k + 1]];
+            if (time[e][b] + time[c][f] - time[e][f] < saved - 0.01) {
+              const moved = path.slice(i, j + 1);
+              const rest = [...path.slice(0, i), ...path.slice(j + 1)];
+              const spot = rest.indexOf(e) + 1;
+              path = [...rest.slice(0, spot), ...moved, ...rest.slice(spot)];
+              measureFrom(Math.min(i, k));
+              return true;
             }
-            if (j - i > 2) continue;
-            const saved = time[a][b] + time[c][d] - time[a][d];
-            if (saved <= 0.01) continue;
-            for (let k = 0; k < end; k += 1) {
-              if (k >= i - 1 && k <= j) continue;
-              const [e, f] = [path[k], path[k + 1]];
-              if (time[e][b] + time[c][f] - time[e][f] < saved - 0.01) {
-                const moved = path.slice(i, j + 1);
-                const rest = [...path.slice(0, i), ...path.slice(j + 1)];
-                const spot = rest.indexOf(e) + 1;
-                path = [...rest.slice(0, spot), ...moved, ...rest.slice(spot)];
-                better = true;
-                break search;
-              }
-            }
+          }
+        }
+        return false;
+      };
+      measureFrom(1);
+      const stopAt = performance.now() + 400 + 8 * end; // Longer routes get more time to improve.
+      let rest = performance.now() + 30;
+      for (let better = true; better && performance.now() < stopAt;) {
+        better = false;
+        for (let i = 1; i < end && performance.now() < stopAt; i += 1) {
+          while (performance.now() < stopAt && improve(i)) better = true;
+          if (performance.now() > rest) { // Keeps the page from freezing.
+            await new Promise((done) => { setTimeout(done); });
+            rest = performance.now() + 30;
           }
         }
       }
@@ -5223,7 +5256,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     async function sortStops(yard, dump, stops) {
       const homes = stops.map((id) => customers.get(id).customer);
-      return bestOrder(await driveTable([yard, ...homes, dump])).map((i) => stops[i]);
+      return (await bestOrder(await driveTable([yard, ...homes, dump]))).map((i) => stops[i]);
     }
 
     // Seconds at each can. The database uses the same ones, in step_run.
@@ -5571,7 +5604,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         : !vehicle ? `${!fresh.length ? (cans ? 'Pick at least one can or group. ' : 'Pick at least one stop. ') : ''}A ${cans ? 'rear' : 'front'} loader from any Yard can be assigned now or later. The route won't leave without one.`
         : trip ? tripText(trip, vehicle, fresh, lbs)
         : draft.stops.length ? `About ${lbs < 2000 ? tons(lbs) + ' lbs' : tons(lbs / 2000) + (tons(lbs / 2000) === '1' ? ' ton' : ' tons')} there right now. This truck holds ${tons(truckRoom(vehicle) / 2000)} tons, goes to the landfill when it's full, and unloads there before it goes home. Unloading takes ${minutes(STOP_TIMES.landfill)}${cans ? '' : `, and each dumpster takes ${minutes(STOP_TIMES.dumpster)}`}.` + (cans ? ` The best order is worked out for you. ${crewText(vehicle)}` : '') : cans ? 'Pick at least one can or group.' : 'Pick at least one stop.';
-      routeSave.textContent = draft.busy ? (cans || routeBest.checked ? 'Planning the best route...' : 'Finding the way...') : trip ? 'Add to its trip' : draft.mode === 'now' ? 'Send the truck' : draft.assign ? 'Save truck' : 'Save route';
+      routeSave.textContent = draft.busy ? (cans && draft.stops.length > 200 ? 'Planning... this can take 1 to 2 minutes' : cans || routeBest.checked ? 'Planning the best route...' : 'Finding the way...') : trip ? 'Add to its trip' : draft.mode === 'now' ? 'Send the truck' : draft.assign ? 'Save truck' : 'Save route';
       routeSave.disabled = draft.busy || (!vehicle && draft.mode === 'now') || !routeDump.value || !fresh.length;
       routeDelete.textContent = draft.asked ? 'Click again to delete this route' : 'Delete route';
       routeDelete.disabled = draft.busy;
