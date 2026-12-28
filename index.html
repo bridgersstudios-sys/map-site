@@ -421,6 +421,7 @@
     #order small { color: var(--muted); font-size: 12px; }
     #order small a { color: var(--accent); }
     #owned .tons { margin: 0 4px; color: var(--muted); font-size: 13px; }
+    #owned .tons.over { color: var(--danger); font-weight: 600; }
     .building-panel .error { color: var(--danger); }
     .building-panel .error:empty { display: none; }
     .name-form { flex-direction: column; padding: 14px 0 0; }
@@ -2544,6 +2545,25 @@
 
     const openYards = new Set(); // Yards whose vehicles are shown in the list.
 
+    const openStores = new Set(); // The same for their dumpsters, and for customers.
+
+    // The arrow that opens and closes a part of the list.
+    function foldArrow(opened, id, what, name, count) {
+      const open = opened.has(id);
+      const arrow = document.createElement('button');
+      arrow.type = 'button';
+      arrow.className = 'arrow';
+      arrow.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${open ? 'M5 15l7-7 7 7' : 'M5 9l7 7 7-7'}"/></svg>`;
+      arrow.title = `${open ? 'Hide' : 'Show'} ${what} (${count})`;
+      arrow.setAttribute('aria-label', `${what[0].toUpperCase() + what.slice(1)} at ${name}`);
+      arrow.setAttribute('aria-expanded', String(open));
+      arrow.addEventListener('click', () => {
+        if (opened.has(id)) opened.delete(id); else opened.add(id);
+        refreshOwned();
+      });
+      return arrow;
+    }
+
     function ownedItem(entry) {
       const item = document.createElement('li');
       item.innerHTML = `<div class="row"><button type="button" class="go">${buildingType(entry.building.type).svg}<span></span></button><button type="button" class="details">Details</button></div><ul></ul>`;
@@ -2574,18 +2594,7 @@
       }
       const parked = vehiclesIn(id);
       const open = openYards.has(id);
-      const arrow = document.createElement('button');
-      arrow.type = 'button';
-      arrow.className = 'arrow';
-      arrow.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${open ? 'M5 15l7-7 7 7' : 'M5 9l7 7 7-7'}"/></svg>`;
-      arrow.title = `${open ? 'Hide' : 'Show'} vehicles (${parked.length})`;
-      arrow.setAttribute('aria-label', `Vehicles at ${name}`);
-      arrow.setAttribute('aria-expanded', String(open));
-      arrow.addEventListener('click', () => {
-        if (openYards.has(id)) openYards.delete(id); else openYards.add(id);
-        refreshOwned();
-      });
-      details.before(arrow);
+      details.before(foldArrow(openYards, id, 'vehicles', name, parked.length));
       if (!open) {
         item.querySelector('ul').remove();
         return item;
@@ -3535,6 +3544,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       }
       if (news.length) showMessage(news.join(' '));
       useRouteState(state);
+      const crowded = warnRoutes();
+      if (crowded) showMessage([...news, crowded].join(' '));
       if (account) setAccount({ money: state.money });
       loadRoads();
       loadCartRoads();
@@ -4047,7 +4058,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         empty.className = 'none';
         empty.textContent = wanted && (customers.size || yards().length) ? 'Nothing matches.'
           : shownCustomers === 'rolls' ? rollHelp()
-          : shownCustomers === 'customers' ? 'You have no customers yet. Click Deliver next to a dumpster in one of your Yards.'
+          : shownCustomers === 'customers' ? 'You have no customers yet. Open one of your Yards with its arrow and click Deliver next to a dumpster.'
           : 'You need a Yard before you can buy dumpsters.';
         items.push(empty);
       }
@@ -4086,9 +4097,30 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       return row;
     }
 
+    // A closed customer: how many of each size, and how full the fullest one is.
+    function closedRow(boxes) {
+      const row = document.createElement('li');
+      row.className = 'dumpster';
+      const text = document.createElement('span');
+      text.className = 'size';
+      text.textContent = [...new Set(boxes.map((one) => one.size))].sort((a, b) => a - b).map((size) => `${boxes.filter((one) => one.size === size).length} × ${size}-Yard`).join(', ');
+      row.append(text);
+      const filling = boxes.filter((one) => one.filling_since).sort((a, b) => fullness(b) - fullness(a));
+      if (filling.length) row.append(dumpsterBar(filling[0]), fillText(filling[0], 'short'));
+      else {
+        const note = document.createElement('span');
+        note.className = 'note';
+        note.textContent = dumpsterNote(boxes[0]);
+        row.append(note);
+      }
+      return row;
+    }
+
     function customerItem(customer) {
       const item = listRow(DUMPSTER_SVG, customerName(customer), () => goToCustomer(customer.id), 'Details', () => showCustomerDetails(customer.id));
-      item.querySelector('ul').append(...dumpstersAt(customer.id).map(dumpsterRow));
+      const boxes = dumpstersAt(customer.id);
+      if (boxes.length) item.querySelector('.details').before(foldArrow(openStores, customer.id, 'dumpsters', customerName(customer), boxes.length));
+      item.querySelector('ul').append(...(openStores.has(customer.id) || !boxes.length ? boxes.map(dumpsterRow) : [closedRow(boxes)]));
       if (waitingHomes.has(customer.id)) item.querySelector('ul').append(taskLine('A dumpster is waiting for a truck. See the Tasks tab.'));
       return item;
     }
@@ -4097,7 +4129,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
 
     function storageItem(building, cans) {
       const entry = buildings.get(building.id);
-      const item = listRow(buildingType('yard').svg, building.name, () => goToBuilding(entry), cans ? 'Buy cans' : 'Buy dumpster', () => openShop(building.id, cans));
+      const item = listRow(buildingType('yard').svg, building.name, () => goToBuilding(entry), cans ? 'Buy cans' : 'Buy dumpster', () => { if (!cans) openStores.add(building.id); openShop(building.id, cans); });
       const list = item.querySelector('ul');
       const stored = storedIn(building.id, cans);
       const amount = document.createElement('p');
@@ -4105,6 +4137,13 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       amount.textContent = `${stored.length} of ${yardRoom(building, cans)} ${cans ? 'trash cans' : 'dumpsters'} stored`;
       list.before(amount);
       const here = dumpsters.filter((one) => one.yard_id === building.id && one.status === 'yard' && !one.size === Boolean(cans));
+      if (!cans) {
+        item.querySelector('.details').before(foldArrow(openStores, building.id, 'dumpsters', building.name, here.length + storedIn(building.id, ROLL).length));
+        if (!openStores.has(building.id)) {
+          list.replaceWith(smallLine(rollSpaceText(building)));
+          return item;
+        }
+      }
       list.append(...[...new Set(here.map((one) => one.size))].sort((a, b) => a - b).map((size) => {
         const same = here.filter((one) => one.size === size);
         const key = building.id + size;
@@ -4140,13 +4179,19 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       return item;
     }
 
+    function rollSpaceText(building) {
+      const all = storedIn(building.id, ROLL);
+      const out = all.filter((one) => one.status !== 'yard').length;
+      return `${all.length} of ${yardRoom(building, ROLL)} roll-off spaces used${out ? `, ${out} out` : ''}`;
+    }
+
     // A Yard's roll-offs, under its dumpsters.
     function rollRows(building) {
       const all = storedIn(building.id, ROLL);
       const here = all.filter((one) => one.status === 'yard');
       const amount = document.createElement('p');
       amount.className = 'tons rolls';
-      amount.append(`${all.length} of ${yardRoom(building, ROLL)} roll-off spaces used${here.length < all.length ? `, ${all.length - here.length} out` : ''}`, smallButton('Buy roll-off', true, () => openShop(building.id, ROLL)));
+      amount.append(rollSpaceText(building), smallButton('Buy roll-off', true, () => openShop(building.id, ROLL)));
       const list = document.createElement('ul');
       list.append(...rollSizes().filter((size) => here.some((one) => one.size === size.yards)).map((size) => {
         const same = here.filter((one) => one.size === size.yards);
@@ -5057,6 +5102,8 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const streets = plan.groups.filter((id) => groupNames.has(id)).map((id) => groupNames.get(id));
       const where = !streets.length ? '' : ` from ${streets.slice(0, 3).join(', ')}${streets.length > 3 ? ` and ${streets.length - 3} more` : ''}`;
       item.append(smallLine(`${daysText(route.days)} at ${timeText(route.leaves_at)}. ${stopCount(stops, plan)}${where}, ${truck}.`));
+      const over = cansOver(plan);
+      if (over) item.append(smallLine(overText(over), 'tons over'));
       const line = document.createElement('div');
       line.className = 'approve';
       const when = clock(Date.parse(route.next_run_at));
@@ -5440,12 +5487,45 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
     }
 
     // When a customer leaves, or a picked group gets more cans, the route needs new roads.
+    // How many cans of its groups don't fit in a route.
+    function cansOver(plan) {
+      if (!plan || plan.kind !== 'residential') return 0;
+      return Math.max(0, new Set([...stopsLeft(plan), ...streetCans(plan)]).size - MAX_CANS);
+    }
+
+    function streetCans(plan) {
+      return plan.groups.filter((id) => groupNames.has(id)).flatMap(groupMembers);
+    }
+
+    // The stops that are still customers. When there are too many cans, the ones that moved to a group outside the route leave it.
+    function stopsLeft(plan) {
+      const left = plan.stops.filter((id) => customers.has(id));
+      if (plan.kind !== 'residential' || new Set([...left, ...streetCans(plan)]).size <= MAX_CANS) return left;
+      return left.filter((id) => {
+        const group = customers.get(id).customer.group_id;
+        return !groupNames.has(group) || plan.groups.includes(group);
+      });
+    }
+
+    function overText(over, name) {
+      return `${over} ${over === 1 ? 'can doesn\'t' : 'cans don\'t'} fit in ${name ? `the route "${name}"` : 'this route'}, so the truck skips ${over === 1 ? 'it' : 'them'}. A route can have up to ${MAX_CANS} cans. Move some to another group and make a second route.`;
+    }
+
+    // What to say once when a route gets too many cans. Its line in the list stays.
+    function warnRoutes() {
+      const full = routes.map((route) => [route, cansOver(plans.get(route.plan_id))]);
+      const fresh = full.find(([route, over]) => over && !warned.has(route.id));
+      warned = new Set(full.filter(([, over]) => over).map(([route]) => route.id));
+      return fresh ? overText(fresh[1], fresh[0].name) : '';
+    }
+
+    let warned = new Set();
     let mendTimer;
     async function mendRoutes() {
       const player = playerId;
       for (const route of routes) {
         const plan = plans.get(route.plan_id);
-        const left = plan ? plan.stops.filter((id) => customers.has(id)) : [];
+        const left = plan ? stopsLeft(plan) : [];
         if (!left.length || mended.has(route.plan_id)) continue;
         const streets = plan.groups.filter((id) => groupNames.has(id));
         const fresh = streets.flatMap(groupMembers).filter((id) => !left.includes(id)).slice(0, Math.max(0, MAX_CANS - left.length));
@@ -5775,7 +5855,11 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         const cans = mine.kind === 'residential';
         const sorted = cans || routeBest.checked;
         const picked = new Set(mine.stops);
-        const streets = cans ? groups.map((group) => group.id).filter((id) => { const all = groupMembers(id); return all.length && all.every((one) => picked.has(one)); }) : [];
+        const streets = cans ? groups.map((group) => group.id).filter((id) => {
+          const all = groupMembers(id);
+          const known = picked.size >= MAX_CANS && mine.route && plans.get(mine.route.plan_id).groups.includes(id);
+          return all.length && (known ? all.some((one) => picked.has(one)) : all.every((one) => picked.has(one)));
+        }) : [];
         // When the best order is worked out here, only which stops matters.
         const keyOf = (home, to, stops, some) => [home, to, ...(sorted ? [...stops].sort() : stops), ...[...some].sort()].join() + sorted;
         const key = keyOf(yard ? yard.id : null, dump.id, mine.stops, streets);
@@ -5838,6 +5922,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       runs = [];
       planRoads.clear();
       mended.clear();
+      warned.clear();
       clearTimeout(mendTimer);
       shownRoutes = 'commercial';
       refreshRouteCount();
@@ -6013,6 +6098,11 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
       const coming = all.filter((id) => !canAt(id) || canAt(id).status === 'to_customer').length;
       item.querySelector('.row').after(smallLine(countCans(all.length) + (coming ? `, ${coming} not delivered yet` : '')));
       item.querySelector('.go').setAttribute('aria-expanded', String(open));
+      routes.forEach((route) => {
+        const plan = plans.get(route.plan_id);
+        const over = plan && plan.groups.includes(group.id) ? cansOver(plan) : 0;
+        if (over) item.querySelector('ul').before(smallLine(overText(over, route.name), 'tons over'));
+      });
       const sorted = members.map((one) => ({ one, level: canLevel([one.id]) })).sort((a, b) => b.level - a.level).map(({ one }) => one);
       // Closed groups only show their fullest can.
       item.querySelector('ul').append(...(open ? homeRows(sorted) : [homeRow(sorted[0])]));
@@ -7045,7 +7135,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         `Open your truck and pick its driver. When the ${things} fill up, go to the Routes tab and send the truck to empty them. That's how you earn money.`,
         `To get more ${things}, go to the ${cans ? 'Residential' : 'Dumpster'} customers tab and click ${cans ? 'Buy cans' : 'Buy dumpster'}. They're stored in your Yard until you deliver them.`,
         `To deliver them you need your own ${truck.name}. Add a slot to your Yard and buy one for ${formatMoney(truck.price)}.`,
-        `Its driver needs training. Hire an employee, build a Training Center and send them to the ${COURSES[NEEDS[truck.category][0]].name}. Then click Deliver next to your stored ${things}.`
+        `Its driver needs training. Hire an employee, build a Training Center and send them to the ${COURSES[NEEDS[truck.category][0]].name}. Then ${cans ? '' : 'open your Yard in that tab with its arrow and '}click Deliver next to your stored ${things}.`
       ] : [
         cans ? 'Click the map at the homes where they go. You can place them wherever you like.' : 'Click the map at the businesses where they go. You can place them wherever you like.',
         `A ${truck.name} comes out of your Yard and drops them off. You don't have to pay for it.`,
