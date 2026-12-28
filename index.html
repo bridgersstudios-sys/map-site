@@ -4754,7 +4754,7 @@ waiting ? `${waiting === 1 ? 'The scheduled route' : `The ${waiting} scheduled r
         row.innerHTML = (roll ? ROLL_SVG : shopCans ? CAN_SVG : DUMPSTER_SVG) + '<div></div><button type="button">Buy</button>';
         row.querySelector('button').hidden = shopCans === true; // Cans are bought by the amount instead.
         const short = account && account.money < size.price;
-        const lines = [formatMoney(size.price) + (short ? ' (not enough money)' : ''), `Holds up to ${tons(size.max_lbs)} lbs` + (shopCans === true ? '' : ` (${size.max_lbs / 2000} tons)`), roll ? `Fits on ${carrierOf(size.yards)}. Customers pay around ${formatMoney(size.pay)} for one` : `Pays ${formatMoney(size.pay)} each time a full one is emptied`, size.customers].map((text, i) => {
+        const lines = [formatMoney(size.price) + (short ? ' (not enough money)' : ''), shopCans === true ? `About ${tons(size.max_lbs)} lbs when full` : `Holds up to ${tons(size.max_lbs)} lbs (${size.max_lbs / 2000} tons)`, roll ? `Fits on ${carrierOf(size.yards)}. Customers pay around ${formatMoney(size.pay)} for one` : `Pays ${formatMoney(size.pay)} each time a full one is emptied`, size.customers].map((text, i) => {
           const line = document.createElement('span');
           line.textContent = text;
           if (!i) line.className = 'price';
